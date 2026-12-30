@@ -38,9 +38,10 @@ messages have one clear style.
 
 ```text
 .
-├── app/                     # Backend service: JSON API, CAPTCHA and database
+├── app/                     # The one Flask service: pages, API and database
 │   ├── __init__.py          # Flask application factory and settings
-│   ├── api.py               # JSON API for the separate frontend service
+│   ├── api.py               # JSON API used by the new interface
+│   ├── ui.py                # New interface pages and static files at /app/
 │   ├── auth.py              # Server-rendered pages, CAPTCHA and password change
 │   ├── captcha.py           # Text, image-pick and swipe-puzzle CAPTCHA
 │   ├── db.py                # PostgreSQL connection and table definitions
@@ -64,22 +65,19 @@ messages have one clear style.
 │       ├── account.html
 │       ├── change_password.html
 │       └── error.html
-├── frontend/                # Frontend service: new UI and API proxy
-│   ├── app.py               # Flask app for pages, /health and /api proxy
-│   ├── wsgi.py              # Gunicorn entry point (--chdir frontend)
+├── frontend/                # New interface assets (no Python service)
 │   ├── static/
 │   │   ├── css/style.css    # Modern mobile-first design
 │   │   └── js/              # api.js, register.js, login.js, account.js,
 │   │                        # change-password.js, password-strength.js
 │   └── templates/
-│       ├── base.html        # Shared header, navigation and footer
-│       ├── home.html        # Landing page with feature cards
-│       ├── register.html    # Form with text, image-pick and swipe CAPTCHA
-│       ├── login.html
-│       ├── registered.html
-│       ├── account.html
-│       ├── change_password.html
-│       └── error.html
+│       ├── ui_base.html        # Shared header, navigation and footer
+│       ├── ui_home.html        # Landing page with feature cards
+│       ├── ui_register.html    # Form with text, image-pick and swipe CAPTCHA
+│       ├── ui_login.html
+│       ├── ui_registered.html
+│       ├── ui_account.html
+│       └── ui_change_password.html
 ├── tests/
 │   ├── conftest.py          # Test app, clean test database and helpers
 │   ├── test_register.py     # Feature 1 tests
@@ -93,7 +91,7 @@ messages have one clear style.
 │   ├── test_interface.py    # Feature 8 tests
 │   ├── test_health.py       # Health check endpoint tests
 │   ├── test_api.py          # JSON API tests
-│   └── test_frontend.py     # Frontend pages, static files and proxy tests
+│   └── test_frontend.py     # New interface pages, links and static file tests
 ├── requirements.txt
 ├── pytest.ini
 ├── render.yaml              # Render Blueprint for cloud deployment
@@ -123,16 +121,13 @@ pip install -r requirements.txt
 python run.py
 ```
 
-The backend creates its tables on start. It runs on port 5000. The frontend
-is a second service on port 5001 and forwards `/api/*` and `/captcha/*` to the
-backend. Start it in a second terminal:
+The service creates its tables on start. It runs on port 5000 and serves
+everything: the new interface pages, the JSON API, the CAPTCHA images and
+the old server-rendered pages. There is no second service.
 
-```bash
-BACKEND_URL=http://127.0.0.1:5000 python frontend/app.py
-```
-
-Open <http://127.0.0.1:5001/> to see the new UI. The old server-rendered
-pages still work on <http://127.0.0.1:5000/register> for comparison.
+Open <http://127.0.0.1:5000/> to see the new interface. The start page
+sends guests to <http://127.0.0.1:5000/app/>. The old server-rendered pages
+still work on <http://127.0.0.1:5000/register> for comparison.
 
 For a non-default configuration, set these environment variables:
 
@@ -142,7 +137,6 @@ For a non-default configuration, set these environment variables:
 | `SECRET_KEY` | Signs session cookies and keys CAPTCHA answer hashes. Set a long random value outside local development. |
 | `SESSION_COOKIE_SECURE=1` | Sends session cookies only over HTTPS. Leave it off for local HTTP. |
 | `FLASK_DEBUG=1` | Turns on Flask debug mode. Use only on your own machine. |
-| `BACKEND_URL` | Frontend service only. Base address of the backend, such as `http://127.0.0.1:5000` or `https://<backend>.onrender.com`. |
 
 The local `psql` commands in the manual test scripts below use
 `PGPASSWORD=postgres psql -h localhost -U postgres -d secure_register`.
@@ -170,43 +164,37 @@ real application always uses a random code.
 ## Deploy on Render
 
 This project has a Render Blueprint file, `render.yaml`. The blueprint creates
-**three** services: one PostgreSQL database, one backend web service
-(`secure-register`) and one frontend web service
-(`secure-register-frontend`). The backend serves the account API and CAPTCHA
-images. The frontend serves the new UI and forwards `/api/*` and `/captcha/*`
-to the backend, so the browser only talks to the frontend address.
+**two** services: one PostgreSQL database (`secure-register-db`) and one web
+service (`secure-register`). The web service serves the new interface at
+`/app/`, the JSON API at `/api/*`, the CAPTCHA images at `/captcha/*` and the
+old server-rendered pages at `/register` and the other old paths. There is no
+separate frontend service, so there is no second URL and no proxy to keep in
+step.
 
 1. Push this folder to a GitHub repository.
 2. In Render, choose **New > Blueprint** and pick the repository.
-3. Check the settings and click **Apply**. Render creates the database and both
-   web services. It sets `SECRET_KEY` and `SESSION_COOKIE_SECURE=1` on the
-   backend, fills `DATABASE_URL` from the database, and fills the frontend
-   `BACKEND_URL` from the backend host.
-4. Open the frontend service URL to use the site.
+3. Check the settings and click **Apply**. Render creates the database and the
+   web service. It sets `SECRET_KEY` and `SESSION_COOKIE_SECURE=1`, and fills
+   `DATABASE_URL` from the database.
+4. Open the web service URL to use the site.
 
-Both services use Gunicorn with one worker and four threads. The backend loads
-`wsgi:app` from `wsgi.py`. The frontend runs
-`gunicorn --chdir frontend wsgi:app` and loads `frontend/wsgi.py`.
+If you have an old frontend service (`secure-register-frontend`) in Render from
+an earlier version, delete it. The current code does not use it.
 
-If the frontend shows "The account service is not reachable", or its `/health`
-returns `503`:
+The web service uses Gunicorn with one worker and four threads and loads
+`wsgi:app` from `wsgi.py`.
 
-1. Open the frontend `/health` page in a browser. The `reason` field shows
-   `backend returned 503` when the backend answers but its database is down,
-   or `backend not reachable` when the frontend cannot connect.
-2. Open the backend `/health` page in a browser. `200` means the backend and
-   database are fine. `503` with `"database": "down"` means the backend
-   cannot reach PostgreSQL. Open the backend service in Render, check the
+If the site shows an error or `/health` returns `503`:
+
+1. Open `https://<web-service>.onrender.com/health` in a browser. `200` means
+the service and database are fine. `503` with `"database": "down"` means the
+   service cannot reach PostgreSQL. Open the service in Render, check the
    **Logs** for `Health check database error`, and check that the database
    service still exists and is available. A free Render PostgreSQL database
    is deleted after its expiry date.
-3. Open the frontend logs in Render. A line that starts with
-   `Backend health check failed for` shows the address the frontend tried.
-   If it shows `http://127.0.0.1:5000`, the `BACKEND_URL` variable is empty.
-4. If `BACKEND_URL` is wrong or empty, open the frontend web service in
-   Render, go to **Environment**, set `BACKEND_URL` to the backend public
-   address (for example `https://secure-register.onrender.com`), save and
-   redeploy.
+2. If the page loads but a form says "Network error", open `/api/config` in a
+   browser. It should return JSON. A 503 or an error page points to the same
+   database problem.
 
 Render runs the start command in bash. Do not write `app:create_app()` in the
 start command: bash reads the brackets as a syntax error.
@@ -220,32 +208,28 @@ Check the current Render plans and prices.
 The `runtime.txt` file sets Python 3.13.7. If Render does not offer that
 version, change the value in `render.yaml` to a version that Render lists.
 
-### Keep the free web services awake
+### Keep the free web service awake
 
-A free Render web service sleeps after 15 minutes with no visits. Both services
-have a public health check at `GET /health`:
+A free Render web service sleeps after 15 minutes with no visits. The web
+service has a public health check at `GET /health`:
 
-- Backend `/health` runs `SELECT 1` on the database. It returns `200` with
+- `/health` runs `SELECT 1` on the database. It returns `200` with
   `{"status": "ok", "database": "ok"}`, or `503` when the database is down.
-- Frontend `/health` calls the backend `/health` and returns `200` only when
-  both services and the database answer. Otherwise it returns `503`.
 
-Both checks need no login and no CSRF token, and they set no cookie.
+It needs no login and no CSRF token, and it sets no cookie.
 
 To stop the sleep, make a free monitor at UptimeRobot that points to the
-**frontend** service:
+web service:
 
 1. Create an account at <https://uptimerobot.com>.
 2. Click **Add New Monitor**.
 3. Set **Monitor Type** to `HTTP(s)`.
 4. Set **Friendly Name** to `secure-register`.
-5. Set **URL** to `https://<frontend-service>.onrender.com/health`.
+5. Set **URL** to `https://<web-service>.onrender.com/health`.
 6. Set **Monitoring Interval** to 5 minutes, then click **Create Monitor**.
 
-One visit wakes both services, because the frontend health check calls the
-backend health check. Render sleeps after 15 minutes, so a visit every 5
-minutes keeps them awake. A free Render PostgreSQL database still has its own
-expiry date.
+Render sleeps after 15 minutes, so a visit every 5 minutes keeps the service
+awake. A free Render PostgreSQL database still has its own expiry date.
 
 ## What Step 1 does
 

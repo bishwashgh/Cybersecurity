@@ -145,11 +145,11 @@ def _locked_page(username, seconds):
 
 @auth_bp.route("/")
 def home():
-    """Send guests to registration and signed-in users to their account."""
+    """Send guests to the new start page and signed-in users to the account page."""
 
     if session.get("user_id"):
-        return redirect(url_for("auth.account"))
-    return redirect(url_for("auth.register"))
+        return redirect(url_for("ui.account"))
+    return redirect(url_for("ui.home"))
 
 
 @auth_bp.route("/register", methods=["GET"])

@@ -1,6 +1,9 @@
 # Render Blueprint for the secure registration prototype.
 # Create a Blueprint in Render and pick this repository. Render creates two
 # services: one PostgreSQL database and one Python web service that uses it.
+# The web service serves the new interface at /app/, the JSON API at /api/*,
+# the CAPTCHA images at /captcha/* and the old server-rendered pages at
+# /register and the other old paths. There is no separate frontend service.
 #
 # The free plans are for a demo. Render's free PostgreSQL is deleted after a
 # set time, and a free web service sleeps after 15 minutes with no visits.
@@ -15,7 +18,8 @@ databases:
     region: oregon
 
 services:
-  # Backend service: account API, CAPTCHA images and the database.
+  # One web service: new interface pages, JSON API, CAPTCHA images and the
+  # old server-rendered pages.
   - type: web
     name: secure-register
     runtime: python
@@ -38,23 +42,3 @@ services:
         fromDatabase:
           name: secure-register-db
           property: connectionString
-
-  # Frontend service: serves the HTML, CSS and JavaScript and forwards
-  # /api/* and /captcha/* requests to the backend above.
-  - type: web
-    name: secure-register-frontend
-    runtime: python
-    plan: free
-    region: oregon
-    buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --chdir frontend wsgi:app
-    healthCheckPath: /health
-    envVars:
-      - key: PYTHON_VERSION
-        value: "3.13.7"
-      # Render fills the backend host from the web service above.
-      - key: BACKEND_URL
-        fromService:
-          type: web
-          name: secure-register
-          property: host

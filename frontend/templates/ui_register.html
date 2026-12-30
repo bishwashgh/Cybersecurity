@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "ui_base.html" %}
 
 {% block title %}Create an account | Secure Register{% endblock %}
 
@@ -89,12 +89,12 @@
         <button type="submit" class="button button-primary button-full" id="register-submit">Create account</button>
     </form>
 
-    <p class="switch">Already have an account? <a href="{{ url_for('login') }}">Sign in</a>.</p>
+    <p class="switch">Already have an account? <a href="{{ url_for('ui.login') }}">Sign in</a>.</p>
 </section>
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/api.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/password-strength.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/register.js') }}" defer></script>
+<script src="{{ url_for('ui.static', filename='js/api.js') }}" defer></script>
+<script src="{{ url_for('ui.static', filename='js/password-strength.js') }}" defer></script>
+<script src="{{ url_for('ui.static', filename='js/register.js') }}" defer></script>
 {% endblock %}

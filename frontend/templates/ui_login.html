@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "ui_base.html" %}
 
 {% block title %}Sign in | Secure Register{% endblock %}
 
@@ -29,11 +29,11 @@
     </form>
 
     <p class="help">After <span id="max-attempts">5</span> failed attempts, sign-in for that username is locked for <span id="lockout-text">15 minutes</span>.</p>
-    <p class="switch">New here? <a href="{{ url_for('register') }}">Create an account</a>.</p>
+    <p class="switch">New here? <a href="{{ url_for('ui.register') }}">Create an account</a>.</p>
 </section>
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/api.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/login.js') }}" defer></script>
+<script src="{{ url_for('ui.static', filename='js/api.js') }}" defer></script>
+<script src="{{ url_for('ui.static', filename='js/login.js') }}" defer></script>
 {% endblock %}

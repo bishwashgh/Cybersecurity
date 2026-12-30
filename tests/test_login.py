@@ -135,16 +135,16 @@ def test_default_lock_settings(app):
     assert app.config["LOGIN_LOCKOUT_SECONDS"] == 900
 
 
-def test_home_sends_guests_to_register_and_signed_in_users_to_account(client):
+def test_home_sends_guests_to_new_start_page_and_signed_in_users_to_account(client):
     first = client.get("/")
     assert first.status_code == 302
-    assert first.headers["Location"].endswith("/register")
+    assert first.headers["Location"].endswith("/app/")
 
     create_account(client)
     login(client)
     second = client.get("/")
     assert second.status_code == 302
-    assert second.headers["Location"].endswith("/account")
+    assert second.headers["Location"].endswith("/app/account")
 
 
 def test_registered_page_offers_sign_in(client):

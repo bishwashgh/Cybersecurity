@@ -58,7 +58,7 @@
     // Load the signed-in username. Guests go to the sign-in page.
     window.SecureApi.get("/api/account").then(function (result) {
         if (result.status === 401) {
-            window.location.replace("/login");
+            window.location.replace("/app/login");
             return;
         }
         if (result.ok && result.data && result.data.username) {
@@ -88,12 +88,12 @@
             });
 
             if (result.ok) {
-                window.location.href = "/account?changed=1";
+                window.location.href = "/app/account?changed=1";
                 return;
             }
 
             if (result.status === 401) {
-                window.location.replace("/login");
+                window.location.replace("/app/login");
                 return;
             }
 

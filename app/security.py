@@ -66,7 +66,7 @@ def add_security_headers(response):
 
     # Private pages and error pages must not stay in a shared cache or in the
     # browser's back-forward cache. Static files may still be cached.
-    if request.endpoint != "static":
+    if not (request.endpoint or "").endswith(".static"):
         headers.setdefault("Cache-Control", "no-store")
 
     return response

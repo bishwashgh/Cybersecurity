@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "ui_base.html" %}
 
 {% block title %}Your account | Secure Register{% endblock %}
 
@@ -24,15 +24,15 @@
         </div>
 
         <div class="stack-actions">
-            <a class="button button-primary button-full" href="{{ url_for('change_password') }}">Change password</a>
+            <a class="button button-primary button-full" href="{{ url_for('ui.change_password') }}">Change password</a>
             <button type="button" class="button button-secondary button-full" id="logout-button">Log out</button>
-            <a class="button button-ghost button-full" href="{{ url_for('register') }}">Create another account</a>
+            <a class="button button-ghost button-full" href="{{ url_for('ui.register') }}">Create another account</a>
         </div>
     </div>
 </section>
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/api.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/account.js') }}" defer></script>
+<script src="{{ url_for('ui.static', filename='js/api.js') }}" defer></script>
+<script src="{{ url_for('ui.static', filename='js/account.js') }}" defer></script>
 {% endblock %}

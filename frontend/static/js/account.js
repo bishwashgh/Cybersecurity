@@ -24,7 +24,7 @@
         try {
             var result = await window.SecureApi.get("/api/account");
             if (result.status === 401) {
-                window.location.replace("/login");
+                window.location.replace("/app/login");
                 return;
             }
             if (!result.ok || !result.data || !result.data.username) {
@@ -43,7 +43,7 @@
                 successMessage.textContent = "Password changed. Use your new password the next time you sign in.";
                 successMessage.hidden = false;
                 if (window.history && window.history.replaceState) {
-                    window.history.replaceState({}, "", "/account");
+                    window.history.replaceState({}, "", "/app/account");
                 }
             }
         } catch (error) {
@@ -64,7 +64,7 @@
                     return;
                 }
                 window.SecureApi.reset();
-                window.location.href = "/login";
+                window.location.href = "/app/login";
             } catch (error) {
                 showError("Network error. Check your connection and try again.");
                 logoutButton.disabled = false;

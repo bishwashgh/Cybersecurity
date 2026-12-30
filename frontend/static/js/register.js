@@ -244,7 +244,7 @@
             });
 
             if (result.status === 201) {
-                window.location.href = "/registered";
+                window.location.href = "/app/registered";
                 return;
             }
 

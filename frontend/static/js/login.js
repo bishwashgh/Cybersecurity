@@ -79,7 +79,7 @@
 
             if (result.ok) {
                 window.SecureApi.reset();
-                window.location.href = "/account";
+                window.location.href = "/app/account";
                 return;
             }
 
