@@ -15,6 +15,7 @@ databases:
     region: oregon
 
 services:
+  # Backend service: account API, CAPTCHA images and the database.
   - type: web
     name: secure-register
     runtime: python
@@ -37,3 +38,23 @@ services:
         fromDatabase:
           name: secure-register-db
           property: connectionString
+
+  # Frontend service: serves the HTML, CSS and JavaScript and forwards
+  # /api/* and /captcha/* requests to the backend above.
+  - type: web
+    name: secure-register-frontend
+    runtime: python
+    plan: free
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --chdir frontend wsgi:app
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.7"
+      # Render fills the backend host from the web service above.
+      - key: BACKEND_URL
+        fromService:
+          type: web
+          name: secure-register
+          property: host

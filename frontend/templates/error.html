@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} | Secure Register{% endblock %}
+
+{% block content %}
+<section class="auth-card center" aria-labelledby="error-title">
+    <h1 id="error-title">{{ title }}</h1>
+    <p class="alert alert-error" role="alert">{{ message }}</p>
+    <a class="button button-primary button-full" href="{{ url_for('home') }}">Go to the start page</a>
+</section>
+{% endblock %}

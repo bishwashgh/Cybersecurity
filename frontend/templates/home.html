@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Secure Register | Home{% endblock %}
+
+{% block content %}
+<section class="hero" aria-labelledby="home-title">
+    <p class="eyebrow">Cybersecurity course project</p>
+    <h1 id="home-title">Secure accounts start here.</h1>
+    <p class="lead">Create an account with strong password rules, a human check and real password hashing. Sign in safely and change your password without reusing the last five.</p>
+    <div class="hero-actions">
+        <a class="button button-primary" href="{{ url_for('register') }}">Create account</a>
+        <a class="button button-secondary" href="{{ url_for('login') }}">Sign in</a>
+    </div>
+</section>
+
+<section class="feature-grid" aria-label="Security features">
+    <article class="feature-card">
+        <span class="feature-icon" aria-hidden="true">1</span>
+        <h2>Argon2id hashing</h2>
+        <p>Passwords are hashed with a slow, memory-hard function and a random salt. Plain passwords are never stored.</p>
+    </article>
+    <article class="feature-card">
+        <span class="feature-icon" aria-hidden="true">2</span>
+        <h2>Three CAPTCHA styles</h2>
+        <p>Choose a text code, a shape-picking image or a swipe puzzle. Each challenge works once and expires quickly.</p>
+    </article>
+    <article class="feature-card">
+        <span class="feature-icon" aria-hidden="true">3</span>
+        <h2>Login lock</h2>
+        <p>Five failed sign-in tries lock that username for 15 minutes, even if someone guesses the password later.</p>
+    </article>
+    <article class="feature-card">
+        <span class="feature-icon" aria-hidden="true">4</span>
+        <h2>No password reuse</h2>
+        <p>You can change your password, but the new one cannot match your current password or your last five.</p>
+    </article>
+</section>
+{% endblock %}

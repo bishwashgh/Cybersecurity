@@ -24,8 +24,11 @@ SCHEMA = (
     """
     CREATE TABLE IF NOT EXISTS captchas (
         token       TEXT             PRIMARY KEY,
+        kind        TEXT             NOT NULL DEFAULT 'text',
+        prompt      TEXT             NOT NULL DEFAULT '',
         answer_hash TEXT             NOT NULL,
         image_png   BYTEA            NOT NULL,
+        piece_png   BYTEA,
         expires_at  DOUBLE PRECISION NOT NULL
     )
     """,
@@ -87,6 +90,19 @@ def init_db():
     connection = get_db()
     for statement in SCHEMA:
         connection.execute(statement)
+
+    # Older captchas tables have no kind, prompt or piece_png columns.
+    connection.execute(
+        "ALTER TABLE captchas ADD COLUMN IF NOT EXISTS "
+        "kind TEXT NOT NULL DEFAULT 'text'"
+    )
+    connection.execute(
+        "ALTER TABLE captchas ADD COLUMN IF NOT EXISTS "
+        "prompt TEXT NOT NULL DEFAULT ''"
+    )
+    connection.execute(
+        "ALTER TABLE captchas ADD COLUMN IF NOT EXISTS piece_png BYTEA"
+    )
 
     # Accounts made before Step 7 have no session_version column. The fixed
     # column name and SQL text here are not built from user input.

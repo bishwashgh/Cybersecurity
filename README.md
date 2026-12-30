@@ -38,10 +38,11 @@ messages have one clear style.
 
 ```text
 .
-├── app/
+├── app/                     # Backend service: JSON API, CAPTCHA and database
 │   ├── __init__.py          # Flask application factory and settings
-│   ├── auth.py              # Account routes, password change and CAPTCHA
-│   ├── captcha.py           # CAPTCHA code, image and one-time server check
+│   ├── api.py               # JSON API for the separate frontend service
+│   ├── auth.py              # Server-rendered pages, CAPTCHA and password change
+│   ├── captcha.py           # Text, image-pick and swipe-puzzle CAPTCHA
 │   ├── db.py                # PostgreSQL connection and table definitions
 │   ├── errors.py            # Friendly pages for HTTP errors
 │   ├── health.py            # /health check for Render and uptime monitors
@@ -63,17 +64,36 @@ messages have one clear style.
 │       ├── account.html
 │       ├── change_password.html
 │       └── error.html
+├── frontend/                # Frontend service: new UI and API proxy
+│   ├── app.py               # Flask app for pages, /health and /api proxy
+│   ├── wsgi.py              # Gunicorn entry point (--chdir frontend)
+│   ├── static/
+│   │   ├── css/style.css    # Modern mobile-first design
+│   │   └── js/              # api.js, register.js, login.js, account.js,
+│   │                        # change-password.js, password-strength.js
+│   └── templates/
+│       ├── base.html        # Shared header, navigation and footer
+│       ├── home.html        # Landing page with feature cards
+│       ├── register.html    # Form with text, image-pick and swipe CAPTCHA
+│       ├── login.html
+│       ├── registered.html
+│       ├── account.html
+│       ├── change_password.html
+│       └── error.html
 ├── tests/
 │   ├── conftest.py          # Test app, clean test database and helpers
 │   ├── test_register.py     # Feature 1 tests
 │   ├── test_password_strength.py # Feature 2 tests
-│   ├── test_captcha.py      # Feature 3 tests
+│   ├── test_captcha.py      # Feature 3 tests (text CAPTCHA)
+│   ├── test_captcha_kinds.py # Image-pick and swipe-puzzle CAPTCHA tests
 │   ├── test_password_hashing.py  # Feature 4 tests
 │   ├── test_login.py        # Feature 5 tests
 │   ├── test_password_change.py   # Feature 6 tests
 │   ├── test_security.py     # Feature 7 tests
 │   ├── test_interface.py    # Feature 8 tests
-│   └── test_health.py       # Health check endpoint tests
+│   ├── test_health.py       # Health check endpoint tests
+│   ├── test_api.py          # JSON API tests
+│   └── test_frontend.py     # Frontend pages, static files and proxy tests
 ├── requirements.txt
 ├── pytest.ini
 ├── render.yaml              # Render Blueprint for cloud deployment
@@ -103,9 +123,16 @@ pip install -r requirements.txt
 python run.py
 ```
 
-The app creates its tables on start. Open
-<http://127.0.0.1:5000/register> to create an account, then
-<http://127.0.0.1:5000/login> to sign in.
+The backend creates its tables on start. It runs on port 5000. The frontend
+is a second service on port 5001 and forwards `/api/*` and `/captcha/*` to the
+backend. Start it in a second terminal:
+
+```bash
+BACKEND_URL=http://127.0.0.1:5000 python frontend/app.py
+```
+
+Open <http://127.0.0.1:5001/> to see the new UI. The old server-rendered
+pages still work on <http://127.0.0.1:5000/register> for comparison.
 
 For a non-default configuration, set these environment variables:
 
@@ -115,6 +142,7 @@ For a non-default configuration, set these environment variables:
 | `SECRET_KEY` | Signs session cookies and keys CAPTCHA answer hashes. Set a long random value outside local development. |
 | `SESSION_COOKIE_SECURE=1` | Sends session cookies only over HTTPS. Leave it off for local HTTP. |
 | `FLASK_DEBUG=1` | Turns on Flask debug mode. Use only on your own machine. |
+| `BACKEND_URL` | Frontend service only. Base address of the backend, such as `http://127.0.0.1:5000` or `https://<backend>.onrender.com`. |
 
 The local `psql` commands in the manual test scripts below use
 `PGPASSWORD=postgres psql -h localhost -U postgres -d secure_register`.
@@ -142,18 +170,28 @@ real application always uses a random code.
 ## Deploy on Render
 
 This project has a Render Blueprint file, `render.yaml`. The blueprint creates
-**two** services: one PostgreSQL database and one web service.
+**three** services: one PostgreSQL database, one backend web service
+(`secure-register`) and one frontend web service
+(`secure-register-frontend`). The backend serves the account API and CAPTCHA
+images. The frontend serves the new UI and forwards `/api/*` and `/captcha/*`
+to the backend, so the browser only talks to the frontend address.
 
 1. Push this folder to a GitHub repository.
 2. In Render, choose **New > Blueprint** and pick the repository.
-3. Check the settings and click **Apply**. Render creates the database and the
-   web service, sets `SECRET_KEY` and `SESSION_COOKIE_SECURE=1`, and fills
-   `DATABASE_URL` from the database connection.
+3. Check the settings and click **Apply**. Render creates the database and both
+   web services. It sets `SECRET_KEY` and `SESSION_COOKIE_SECURE=1` on the
+   backend, fills `DATABASE_URL` from the database, and fills the frontend
+   `BACKEND_URL` from the backend host.
+4. Open the frontend service URL to use the site.
 
-The service uses Gunicorn with one worker and four threads. Gunicorn loads
-`wsgi:app` from `wsgi.py`, which calls `create_app()`. The prototype can run
-more than one worker because the data is in PostgreSQL, but one worker is
-enough for a small demo.
+Both services use Gunicorn with one worker and four threads. The backend loads
+`wsgi:app` from `wsgi.py`. The frontend runs
+`gunicorn --chdir frontend wsgi:app` and loads `frontend/wsgi.py`.
+
+If the frontend shows "The account service is not reachable", the automatic
+`BACKEND_URL` value is wrong. Open the frontend web service in Render, go to
+**Environment**, set `BACKEND_URL` to the backend public address (for example
+`https://secure-register.onrender.com`), save and redeploy.
 
 Render runs the start command in bash. Do not write `app:create_app()` in the
 start command: bash reads the brackets as a syntax error.
@@ -167,30 +205,32 @@ Check the current Render plans and prices.
 The `runtime.txt` file sets Python 3.13.7. If Render does not offer that
 version, change the value in `render.yaml` to a version that Render lists.
 
-### Keep the free web service awake
+### Keep the free web services awake
 
-A free Render web service sleeps after 15 minutes with no visits. The app has
-a public health check at `GET /health`. It runs `SELECT 1` on the database and
-returns JSON:
+A free Render web service sleeps after 15 minutes with no visits. Both services
+have a public health check at `GET /health`:
 
-- `200` with `{"status": "ok", "database": "ok"}` when the database answers.
-- `503` with `{"status": "error", "database": "down"}` when it does not.
+- Backend `/health` runs `SELECT 1` on the database. It returns `200` with
+  `{"status": "ok", "database": "ok"}`, or `503` when the database is down.
+- Frontend `/health` calls the backend `/health` and returns `200` only when
+  both services and the database answer. Otherwise it returns `503`.
 
-The check needs no login and no CSRF token, and it sets no cookie. It shows
-only if the service and database work. It does not show error details.
+Both checks need no login and no CSRF token, and they set no cookie.
 
-To stop the sleep, make a free monitor at UptimeRobot:
+To stop the sleep, make a free monitor at UptimeRobot that points to the
+**frontend** service:
 
 1. Create an account at <https://uptimerobot.com>.
 2. Click **Add New Monitor**.
 3. Set **Monitor Type** to `HTTP(s)`.
 4. Set **Friendly Name** to `secure-register`.
-5. Set **URL** to `https://<your-service>.onrender.com/health`.
+5. Set **URL** to `https://<frontend-service>.onrender.com/health`.
 6. Set **Monitoring Interval** to 5 minutes, then click **Create Monitor**.
 
-Render sleeps after 15 minutes, so a visit every 5 minutes keeps the service
-awake. This keeps only the web service awake. A free Render PostgreSQL
-database still has its own expiry date.
+One visit wakes both services, because the frontend health check calls the
+backend health check. Render sleeps after 15 minutes, so a visit every 5
+minutes keeps them awake. A free Render PostgreSQL database still has its own
+expiry date.
 
 ## What Step 1 does
 
@@ -199,11 +239,18 @@ database still has its own expiry date.
    underscores. Password is 8 to 128 characters. Both passwords must match.
 3. **Duplicate usernames:** checked without case sensitivity, so `Alice` and
    `alice` are the same name. A database `UNIQUE` constraint also stops races.
-4. **Human check:** a distorted 6-character image is made with Pillow. The
-   answer is never in the page, JSON or cookie. The server stores a keyed hash
-   and checks the typed answer. A token works once, wrong guesses use it up,
-   and it expires after 3 minutes. The **New code** button replaces the image,
-   removes the old token and keeps the typed form values.
+4. **Human check:** the registration page offers three CAPTCHA types, all made
+   on the server with Pillow:
+   - **Text code:** a distorted 6-character image. The user types the code.
+   - **Pick image:** a 2x2 grid with cells A to D and four shapes. The user
+     picks the cell that shows the shape named in the prompt.
+   - **Swipe puzzle:** a picture with a dark hole and a separate piece. The
+     user drags a slider until the piece fills the hole. The server accepts a
+     position within 6 pixels of the target, so a human can finish by eye.
+   For all three types, the answer is never in the page, JSON or cookie. The
+   server stores a keyed hash and checks the answer. A token works once, wrong
+   guesses use it up, and it expires after 3 minutes. The **New challenge**
+   button replaces it with a fresh challenge of the same type.
 5. **Safe storage:** the database stores a password hash, not the plain
    password. Since Step 4 the hash is Argon2id. No password is written to logs.
 6. **Basic protections already in place:** parameter markers for all SQL,

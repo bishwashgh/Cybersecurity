@@ -5,7 +5,7 @@ These handlers show the same page design as the rest of the site, with one
 short title, one clear message and a link back to the start page.
 """
 
-from flask import render_template
+from flask import jsonify, render_template, request
 from werkzeug.exceptions import default_exceptions
 
 # Status code: (short title, default message).
@@ -47,6 +47,9 @@ def _make_handler(status_code):
         message = error.description
         if not message or message == werkzeug_default:
             message = default_message
+        # The JSON API is used by the frontend service. It gets JSON too.
+        if request.path.startswith("/api/"):
+            return jsonify(error=message), status_code
         return render_template(
             "error.html", title=title, message=message
         ), status_code

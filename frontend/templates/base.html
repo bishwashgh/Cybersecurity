@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Secure Register{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="page-{{ page | default('home') }}">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="{{ url_for('home') }}">
+                <span class="brand-mark" aria-hidden="true">SR</span>
+                <span>Secure<span class="brand-accent">Register</span></span>
+            </a>
+            <nav class="site-nav" aria-label="Main">
+                <a href="{{ url_for('home') }}" {% if page == "home" %}aria-current="page"{% endif %}>Home</a>
+                <a href="{{ url_for('register') }}" {% if page == "register" %}aria-current="page"{% endif %}>Register</a>
+                <a href="{{ url_for('login') }}" {% if page == "login" %}aria-current="page"{% endif %}>Sign in</a>
+                <a href="{{ url_for('account') }}" {% if page in ("account", "change") %}aria-current="page"{% endif %}>Account</a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="page" id="main-content">
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">
+        <p>Cybersecurity course prototype &middot; Argon2id &middot; CAPTCHA &middot; Login lock</p>
+    </footer>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

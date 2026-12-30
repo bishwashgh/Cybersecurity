@@ -18,7 +18,13 @@ from flask import (
     url_for,
 )
 
-from .captcha import MAX_TOKEN_LENGTH, consume_captcha, create_captcha
+from .captcha import (
+    CAPTCHA_KINDS,
+    DEFAULT_KIND,
+    MAX_TOKEN_LENGTH,
+    consume_captcha,
+    create_captcha,
+)
 from .db import get_db
 from .login_lock import (
     clear_failed_attempts,
@@ -436,10 +442,18 @@ def new_captcha():
 
     payload = request.get_json(silent=True)
     previous_token = payload.get("previous_token") if isinstance(payload, dict) else None
+    kind = payload.get("kind", DEFAULT_KIND) if isinstance(payload, dict) else DEFAULT_KIND
+    if kind not in CAPTCHA_KINDS:
+        response = jsonify(error="Unknown CAPTCHA type.")
+        response.status_code = 400
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     token = create_captcha(
-        get_db(), _secret_key(), replace_token=previous_token
+        get_db(), _secret_key(), replace_token=previous_token, kind=kind
     )
+    # The server-rendered page still uses the simple text challenge, so this
+    # legacy reply keeps its first fields. The JSON API sends the full payload.
     response = jsonify(
         token=token,
         image_url=url_for("auth.captcha_image", token=token),
@@ -465,6 +479,28 @@ def captcha_image(token):
         abort(404)
 
     response = make_response(row["image_png"])
+    response.headers["Content-Type"] = "image/png"
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@auth_bp.route("/captcha/<token>/piece.png")
+def captcha_piece(token):
+    """Serve the separate puzzle piece for a swipe challenge."""
+
+    if not isinstance(token, str) or not token or len(token) > MAX_TOKEN_LENGTH:
+        abort(404)
+
+    row = get_db().execute(
+        "SELECT piece_png, expires_at FROM captchas WHERE token = %s",
+        (token,),
+    ).fetchone()
+
+    if row is None or row["piece_png"] is None or row["expires_at"] <= time.time():
+        abort(404)
+
+    response = make_response(row["piece_png"])
     response.headers["Content-Type"] = "image/png"
     response.headers["Cache-Control"] = "no-store, max-age=0"
     response.headers["X-Content-Type-Options"] = "nosniff"
