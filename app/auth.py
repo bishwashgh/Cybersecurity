@@ -1,8 +1,9 @@
 """Account routes: registration, sign-in, logout, password change, CAPTCHA."""
 
-import sqlite3
 import time
+from datetime import timezone
 
+import psycopg
 from flask import (
     Blueprint,
     abort,
@@ -105,7 +106,7 @@ def _session_user():
 
     user = get_db().execute(
         "SELECT id, username, password_hash, created_at, session_version "
-        "FROM users WHERE id = ?",
+        "FROM users WHERE id = %s",
         (user_id,),
     ).fetchone()
     if user is None:
@@ -185,7 +186,7 @@ def register_submit():
     # 4. Give a clear message for a duplicate name. Checking first keeps the
     #    common case friendly; the UNIQUE constraint still stops races.
     existing = db.execute(
-        "SELECT 1 FROM users WHERE username_normalized = ?",
+        "SELECT 1 FROM users WHERE username_normalized = %s",
         (normalized_username,),
     ).fetchone()
     if existing is not None:
@@ -197,14 +198,15 @@ def register_submit():
     password_hash = hash_password(password)
 
     try:
-        cursor = db.execute(
-            "INSERT INTO users (username, username_normalized, password_hash) VALUES (?, ?, ?)",
+        row = db.execute(
+            "INSERT INTO users (username, username_normalized, password_hash) "
+            "VALUES (%s, %s, %s) RETURNING id",
             (clean_username, normalized_username, password_hash),
-        )
+        ).fetchone()
         # The current password is the first entry in the reuse history.
-        remember_password(db, cursor.lastrowid, password_hash)
+        remember_password(db, row["id"], password_hash)
         db.commit()
-    except sqlite3.IntegrityError:
+    except psycopg.errors.UniqueViolation:
         # Another request may have taken the name between the check and insert.
         db.rollback()
         errors = {"username": "That username is already taken. Choose another one."}
@@ -269,7 +271,7 @@ def login_submit():
 
     user = db.execute(
         "SELECT id, username, password_hash, session_version FROM users "
-        "WHERE username_normalized = ?",
+        "WHERE username_normalized = %s",
         (username_key,),
     ).fetchone()
 
@@ -297,7 +299,7 @@ def login_submit():
     if needs_rehash(user["password_hash"]):
         new_hash = hash_password(password)
         db.execute(
-            "UPDATE users SET password_hash = ? WHERE id = ?",
+            "UPDATE users SET password_hash = %s WHERE id = %s",
             (new_hash, user["id"]),
         )
         # The password did not change, so update its history row instead of
@@ -327,7 +329,11 @@ def account():
     return render_template(
         "account.html",
         username=user["username"],
-        created_at=user["created_at"],
+        # Show the stored time as a short UTC text value, such as
+        # 2026-12-30T14:32:00Z. The page shows only the date part.
+        created_at=user["created_at"].astimezone(timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
     )
 
 
@@ -387,7 +393,7 @@ def change_password_submit():
     new_hash = hash_password(new_password)
     new_version = user["session_version"] + 1
     db.execute(
-        "UPDATE users SET password_hash = ?, session_version = ? WHERE id = ?",
+        "UPDATE users SET password_hash = %s, session_version = %s WHERE id = %s",
         (new_hash, new_version, user["id"]),
     )
     record_password_change(db, user["id"], user["password_hash"], new_hash)
@@ -451,7 +457,7 @@ def captcha_image(token):
         abort(404)
 
     row = get_db().execute(
-        "SELECT image_png, expires_at FROM captchas WHERE token = ?",
+        "SELECT image_png, expires_at FROM captchas WHERE token = %s",
         (token,),
     ).fetchone()
 

@@ -1,17 +1,28 @@
 # Render Blueprint for the secure registration prototype.
-# Create a Blueprint in Render and pick this repository.
-# Free plan: the service sleeps after 15 minutes of no visits and the
-# database resets on each deploy or restart. For a database that survives,
-# change plan to "starter" and remove the "#" marks from the disk lines.
+# Create a Blueprint in Render and pick this repository. Render creates two
+# services: one PostgreSQL database and one Python web service that uses it.
+#
+# The free plans are for a demo. Render's free PostgreSQL is deleted after a
+# set time, and a free web service sleeps after 15 minutes with no visits.
+# For a database that stays, change the database plan to a paid plan such as
+# "basic-256mb" (check the current Render plans and prices).
+
+databases:
+  - name: secure-register-db
+    databaseName: secure_register
+    user: secure_register
+    plan: free
+    region: oregon
 
 services:
   - type: web
     name: secure-register
     runtime: python
     plan: free
+    region: oregon
     buildCommand: pip install -r requirements.txt
-    # Gunicorn is the production server. One worker keeps the SQLite file
-    # and the per-process CAPTCHA hash key consistent.
+    # Gunicorn is the production server. Several workers can share the
+    # PostgreSQL database, but one worker is enough for a small prototype.
     startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 app:create_app()
     healthCheckPath: /login
     envVars:
@@ -21,9 +32,8 @@ services:
         generateValue: true
       - key: SESSION_COOKIE_SECURE
         value: "1"
-      # - key: DATA_DIR
-      #   value: /var/data
-    # disk:
-    #   name: secure-register-data
-    #   mountPath: /var/data
-    #   sizeGB: 1
+      # Render fills DATABASE_URL from the database above.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: secure-register-db
+          property: connectionString

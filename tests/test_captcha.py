@@ -38,7 +38,7 @@ def check_captcha(app, token, answer, now=None):
 def captcha_row(app, token):
     with app.app_context():
         return get_db().execute(
-            "SELECT * FROM captchas WHERE token = ?", (token,)
+            "SELECT * FROM captchas WHERE token = %s", (token,)
         ).fetchone()
 
 
@@ -204,7 +204,7 @@ def test_expired_captcha_image_returns_404(app, client):
     with app.app_context():
         token = create_captcha(get_db(), TEST_SECRET_KEY)
         get_db().execute(
-            "UPDATE captchas SET expires_at = ? WHERE token = ?",
+            "UPDATE captchas SET expires_at = %s WHERE token = %s",
             (time.time() - 1, token),
         )
         get_db().commit()

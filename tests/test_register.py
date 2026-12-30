@@ -2,13 +2,17 @@
 
 import logging
 import time
-from pathlib import Path
 
 import pytest
 
 from app.db import get_db
 from app.passwords import verify_password
-from conftest import TEST_CAPTCHA_CODE, fetch_registration_form, submit_registration
+from conftest import (
+    TEST_CAPTCHA_CODE,
+    database_text,
+    fetch_registration_form,
+    submit_registration,
+)
 
 
 def user_rows(app):
@@ -21,7 +25,7 @@ def user_rows(app):
 def captcha_row(app, token):
     with app.app_context():
         return get_db().execute(
-            "SELECT * FROM captchas WHERE token = ?", (token,)
+            "SELECT * FROM captchas WHERE token = %s", (token,)
         ).fetchone()
 
 
@@ -136,7 +140,7 @@ def test_expired_captcha_is_rejected(app, client):
     with app.app_context():
         connection = get_db()
         connection.execute(
-            "UPDATE captchas SET expires_at = ? WHERE token = ?",
+            "UPDATE captchas SET expires_at = %s WHERE token = %s",
             (time.time() - 1, token),
         )
         connection.commit()
@@ -171,13 +175,17 @@ def test_refresh_endpoint_needs_a_valid_csrf_token(app, client):
     _response, _token, _csrf = fetch_registration_form(client)
 
     with app.app_context():
-        before = get_db().execute("SELECT COUNT(*) FROM captchas").fetchone()[0]
+        before = get_db().execute(
+            "SELECT COUNT(*) AS total FROM captchas"
+        ).fetchone()["total"]
 
     response = client.post("/captcha/new")
     assert response.status_code == 400
 
     with app.app_context():
-        after = get_db().execute("SELECT COUNT(*) FROM captchas").fetchone()[0]
+        after = get_db().execute(
+            "SELECT COUNT(*) AS total FROM captchas"
+        ).fetchone()["total"]
     assert after == before
 
 
@@ -239,9 +247,8 @@ def test_successful_registration_stores_only_a_password_hash(app, client, caplog
     assert password not in page.get_data(as_text=True)
     assert password not in caplog.text
 
-    # Raw database bytes must not contain the plain password either.
-    raw_database = Path(app.config["DATABASE"]).read_bytes()
-    assert password.encode("utf-8") not in raw_database
+    # The stored database rows must not contain the plain password either.
+    assert password not in database_text(app)
 
 
 def test_stored_hash_can_verify_the_password(app, client):

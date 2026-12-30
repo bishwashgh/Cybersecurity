@@ -1,6 +1,6 @@
 """Failed sign-in tracking and temporary locks.
 
-The counter lives in SQLite, so a restart does not clear a lock. It is keyed
+The counter lives in PostgreSQL, so a restart does not clear a lock. It is keyed
 by the normalized username, not by a user row. Unknown usernames are counted
 the same way, so the lock does not reveal whether an account exists.
 """
@@ -37,7 +37,7 @@ def lock_seconds_left(db, username_normalized, now=None):
 
     now = time.time() if now is None else now
     row = db.execute(
-        "SELECT locked_until FROM login_attempts WHERE username_normalized = ?",
+        "SELECT locked_until FROM login_attempts WHERE username_normalized = %s",
         (username_normalized,),
     ).fetchone()
     if row is None or row["locked_until"] is None:
@@ -59,7 +59,7 @@ def record_failed_attempt(db, username_normalized, now=None):
     now = time.time() if now is None else now
     row = db.execute(
         "SELECT failed_attempts, locked_until FROM login_attempts "
-        "WHERE username_normalized = ?",
+        "WHERE username_normalized = %s",
         (username_normalized,),
     ).fetchone()
 
@@ -81,7 +81,7 @@ def record_failed_attempt(db, username_normalized, now=None):
     db.execute(
         """
         INSERT INTO login_attempts (username_normalized, failed_attempts, locked_until)
-        VALUES (?, ?, ?)
+        VALUES (%s, %s, %s)
         ON CONFLICT(username_normalized) DO UPDATE SET
             failed_attempts = excluded.failed_attempts,
             locked_until = excluded.locked_until
@@ -95,7 +95,7 @@ def clear_failed_attempts(db, username_normalized):
     """Remove the counter after a successful sign-in."""
 
     db.execute(
-        "DELETE FROM login_attempts WHERE username_normalized = ?",
+        "DELETE FROM login_attempts WHERE username_normalized = %s",
         (username_normalized,),
     )
 

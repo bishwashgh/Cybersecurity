@@ -16,7 +16,7 @@ def create_app(test_config=None):
     """Create and configure the Flask application.
 
     Tests pass a small dictionary as ``test_config``. Normal runs use the
-    defaults below and the ``instance/`` folder for local files.
+    defaults below and the PostgreSQL address in ``DATABASE_URL``.
     """
 
     app = Flask(__name__, instance_relative_config=True)
@@ -25,11 +25,11 @@ def create_app(test_config=None):
         # A random key per process is fine for local work. Production must set
         # SECRET_KEY in the environment so sessions survive a restart.
         SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
-        # DATA_DIR lets a host such as Render keep the database on a mounted
-        # disk. When it is not set, the file stays in the instance/ folder.
-        DATABASE=os.path.join(
-            os.environ.get("DATA_DIR") or app.instance_path,
-            "secure_register.sqlite3",
+        # PostgreSQL connection text. Render fills DATABASE_URL from its
+        # PostgreSQL service. The default is for a local database.
+        DATABASE_URL=os.environ.get(
+            "DATABASE_URL",
+            "postgresql://postgres:postgres@localhost:5432/secure_register",
         ),
         # Session cookie flags. The cookie is signed, not encrypted, and it
         # never contains a password hash. Set SESSION_COOKIE_SECURE=1 under
@@ -51,8 +51,6 @@ def create_app(test_config=None):
 
     if test_config is not None:
         app.config.update(test_config)
-
-    os.makedirs(os.path.dirname(app.config["DATABASE"]), exist_ok=True)
 
     db.init_app(app)
     errors.init_app(app)

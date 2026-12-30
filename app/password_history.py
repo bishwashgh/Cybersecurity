@@ -20,7 +20,7 @@ def get_recent_hashes(db, user_id, current_hash=None, limit=PASSWORD_HISTORY_LIM
 
     rows = db.execute(
         "SELECT password_hash FROM password_history "
-        "WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+        "WHERE user_id = %s ORDER BY id DESC LIMIT %s",
         (user_id, limit),
     ).fetchall()
     hashes = [row["password_hash"] for row in rows]
@@ -46,12 +46,12 @@ def _trim_history(db, user_id, limit=PASSWORD_HISTORY_LIMIT):
     db.execute(
         """
         DELETE FROM password_history
-        WHERE user_id = ?
+        WHERE user_id = %s
           AND id NOT IN (
               SELECT id FROM password_history
-              WHERE user_id = ?
+              WHERE user_id = %s
               ORDER BY id DESC
-              LIMIT ?
+              LIMIT %s
           )
         """,
         (user_id, user_id, limit),
@@ -65,7 +65,7 @@ def remember_password(db, user_id, password_hash, limit=PASSWORD_HISTORY_LIMIT):
     """
 
     db.execute(
-        "INSERT INTO password_history (user_id, password_hash) VALUES (?, ?)",
+        "INSERT INTO password_history (user_id, password_hash) VALUES (%s, %s)",
         (user_id, password_hash),
     )
     _trim_history(db, user_id, limit)
@@ -80,12 +80,12 @@ def record_password_change(db, user_id, old_hash, new_hash, limit=PASSWORD_HISTO
 
     old_saved = db.execute(
         "SELECT 1 FROM password_history "
-        "WHERE user_id = ? AND password_hash = ?",
+        "WHERE user_id = %s AND password_hash = %s",
         (user_id, old_hash),
     ).fetchone()
     if old_saved is None:
         db.execute(
-            "INSERT INTO password_history (user_id, password_hash) VALUES (?, ?)",
+            "INSERT INTO password_history (user_id, password_hash) VALUES (%s, %s)",
             (user_id, old_hash),
         )
 
@@ -101,8 +101,8 @@ def replace_current_hash(db, user_id, old_hash, new_hash, limit=PASSWORD_HISTORY
     """
 
     cursor = db.execute(
-        "UPDATE password_history SET password_hash = ? "
-        "WHERE user_id = ? AND password_hash = ?",
+        "UPDATE password_history SET password_hash = %s "
+        "WHERE user_id = %s AND password_hash = %s",
         (new_hash, user_id, old_hash),
     )
     if cursor.rowcount == 0:

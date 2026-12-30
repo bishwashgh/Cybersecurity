@@ -5,10 +5,12 @@ code so they can submit correct and wrong answers on purpose. The code is
 still never placed in the page, JSON or cookie by the application.
 """
 
+import os
 import re
 import sys
 from pathlib import Path
 
+import psycopg
 import pytest
 
 # Make the project root importable when pytest runs from another folder.
@@ -16,28 +18,60 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import captcha as captcha_module  # noqa: E402
 from app import create_app  # noqa: E402
+from app.db import get_db  # noqa: E402
 
 TEST_CAPTCHA_CODE = "ZQ7W9K"
 TEST_SECRET_KEY = "test-secret-key-not-for-production"
+
+# Tests need their own PostgreSQL database. They drop and rebuild the public
+# schema for each test, so never point this at data you want to keep.
+TEST_DATABASE_URL = os.environ.get(
+    "TEST_DATABASE_URL",
+    "postgresql://postgres:postgres@localhost:5432/secure_register_test",
+)
 
 CAPTCHA_TOKEN_RE = re.compile(r'<input[^>]*name="captcha_token"[^>]*value="([^"]+)"')
 CSRF_TOKEN_RE = re.compile(r'<input[^>]*name="csrf_token"[^>]*value="([^"]+)"')
 
 
+def reset_database(url):
+    """Make an empty schema so each test starts with no tables or rows."""
+
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute("DROP SCHEMA IF EXISTS public CASCADE")
+        connection.execute("CREATE SCHEMA public")
+
+
+def database_text(app):
+    """Return all stored rows as text, to check what the database holds."""
+
+    with app.app_context():
+        db = get_db()
+        parts = []
+        for table in ("users", "captchas", "login_attempts", "password_history"):
+            rows = db.execute(
+                f"SELECT row_to_json(t)::text AS row_text FROM {table} t"
+            ).fetchall()
+            parts.extend(row["row_text"] for row in rows)
+        db.rollback()
+        return "\n".join(parts)
+
+
 @pytest.fixture
-def app(tmp_path, monkeypatch):
-    """A fresh application with its own temporary database for each test."""
+def app(monkeypatch):
+    """A fresh application and a clean PostgreSQL schema for each test."""
 
     monkeypatch.setattr(
         captcha_module,
         "generate_code",
         lambda length=captcha_module.CODE_LENGTH: TEST_CAPTCHA_CODE[:length],
     )
+    reset_database(TEST_DATABASE_URL)
     application = create_app(
         {
             "TESTING": True,
             "SECRET_KEY": TEST_SECRET_KEY,
-            "DATABASE": str(tmp_path / "test.sqlite3"),
+            "DATABASE_URL": TEST_DATABASE_URL,
         }
     )
     yield application

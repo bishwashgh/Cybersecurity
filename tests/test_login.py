@@ -90,7 +90,7 @@ def lock_username(client, username="alice"):
 def attempt_row(app, username_normalized):
     with app.app_context():
         return get_db().execute(
-            "SELECT * FROM login_attempts WHERE username_normalized = ?",
+            "SELECT * FROM login_attempts WHERE username_normalized = %s",
             (username_normalized,),
         ).fetchone()
 
@@ -98,16 +98,16 @@ def attempt_row(app, username_normalized):
 def count_attempts(app):
     with app.app_context():
         return get_db().execute(
-            "SELECT COUNT(*) FROM login_attempts"
-        ).fetchone()[0]
+            "SELECT COUNT(*) AS total FROM login_attempts"
+        ).fetchone()["total"]
 
 
 def expire_lock(app, username_normalized="alice"):
     with app.app_context():
         connection = get_db()
         connection.execute(
-            "UPDATE login_attempts SET locked_until = ? "
-            "WHERE username_normalized = ?",
+            "UPDATE login_attempts SET locked_until = %s "
+            "WHERE username_normalized = %s",
             (time.time() - 1, username_normalized),
         )
         connection.commit()
@@ -246,13 +246,13 @@ def test_login_upgrades_an_old_argon2_hash(app, client):
     with app.app_context():
         connection = get_db()
         connection.execute(
-            "UPDATE users SET password_hash = ? WHERE username_normalized = ?",
+            "UPDATE users SET password_hash = %s WHERE username_normalized = %s",
             (old_hash, "alice"),
         )
         # Keep the history in step, as it would be for a real older account.
         connection.execute(
-            "UPDATE password_history SET password_hash = ? "
-            "WHERE user_id = (SELECT id FROM users WHERE username_normalized = ?)",
+            "UPDATE password_history SET password_hash = %s "
+            "WHERE user_id = (SELECT id FROM users WHERE username_normalized = %s)",
             (old_hash, "alice"),
         )
         connection.commit()
@@ -261,12 +261,12 @@ def test_login_upgrades_an_old_argon2_hash(app, client):
 
     with app.app_context():
         stored = get_db().execute(
-            "SELECT password_hash FROM users WHERE username_normalized = ?",
+            "SELECT password_hash FROM users WHERE username_normalized = %s",
             ("alice",),
         ).fetchone()["password_hash"]
         history_hash = get_db().execute(
             "SELECT password_hash FROM password_history "
-            "WHERE user_id = (SELECT id FROM users WHERE username_normalized = ?)",
+            "WHERE user_id = (SELECT id FROM users WHERE username_normalized = %s)",
             ("alice",),
         ).fetchone()["password_hash"]
     assert stored != old_hash
@@ -281,7 +281,7 @@ def test_account_page_rejects_a_deleted_user(app, client):
     with app.app_context():
         connection = get_db()
         connection.execute(
-            "DELETE FROM users WHERE username_normalized = ?", ("alice",)
+            "DELETE FROM users WHERE username_normalized = %s", ("alice",)
         )
         connection.commit()
 
@@ -537,7 +537,7 @@ def test_lock_message_rounds_partial_minutes_up(app, client):
         connection = get_db()
         connection.execute(
             "INSERT INTO login_attempts "
-            "(username_normalized, failed_attempts, locked_until) VALUES (?, ?, ?)",
+            "(username_normalized, failed_attempts, locked_until) VALUES (%s, %s, %s)",
             ("alice", 5, time.time() + 30),
         )
         connection.commit()

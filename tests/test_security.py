@@ -1,6 +1,5 @@
 """Tests for Feature 7: security review and hardening."""
 
-import sqlite3
 import urllib.parse
 
 from app import create_app
@@ -216,7 +215,7 @@ def test_password_change_ends_other_sessions_and_keeps_current_session(app, clie
         assert session["session_version"] == 1
     with app.app_context():
         stored = get_db().execute(
-            "SELECT session_version FROM users WHERE username_normalized = ?",
+            "SELECT session_version FROM users WHERE username_normalized = %s",
             ("alice",),
         ).fetchone()["session_version"]
     assert stored == 1
@@ -243,40 +242,48 @@ def test_session_with_changed_version_is_rejected(client):
         assert "user_id" not in session
 
 
-def test_init_db_adds_session_version_to_old_users_table(tmp_path):
-    database_path = tmp_path / "old.sqlite3"
-    connection = sqlite3.connect(database_path)
-    connection.executescript(
-        """
-        CREATE TABLE users (
-            id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-            username            TEXT    NOT NULL,
-            username_normalized TEXT    NOT NULL UNIQUE,
-            password_hash       TEXT    NOT NULL,
-            created_at          TEXT    NOT NULL
-        );
-        INSERT INTO users
-            (username, username_normalized, password_hash, created_at)
-        VALUES ('old_user', 'old_user', 'not-a-real-hash', '2026-01-01T00:00:00Z');
-        """
-    )
-    connection.commit()
-    connection.close()
+def test_init_db_adds_session_version_to_old_users_table(app):
+    # Build an old users table without the session_version column.
+    with app.app_context():
+        connection = get_db()
+        connection.execute("DROP TABLE users CASCADE")
+        connection.execute(
+            """
+            CREATE TABLE users (
+                id                  INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                username            TEXT        NOT NULL,
+                username_normalized TEXT        NOT NULL UNIQUE,
+                password_hash       TEXT        NOT NULL,
+                created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+            """
+        )
+        connection.execute(
+            "INSERT INTO users "
+            "(username, username_normalized, password_hash) "
+            "VALUES ('old_user', 'old_user', 'not-a-real-hash')"
+        )
+        connection.commit()
 
+    # Starting the app again runs init_db(), which adds the missing column.
     old_app = create_app(
         {
             "TESTING": True,
             "SECRET_KEY": TEST_SECRET_KEY,
-            "DATABASE": str(database_path),
+            "DATABASE_URL": app.config["DATABASE_URL"],
         }
     )
 
     with old_app.app_context():
         columns = {
-            row["name"] for row in get_db().execute("PRAGMA table_info(users)")
+            row["column_name"]
+            for row in get_db().execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = current_schema() AND table_name = 'users'"
+            ).fetchall()
         }
         row = get_db().execute(
-            "SELECT session_version FROM users WHERE username_normalized = ?",
+            "SELECT session_version FROM users WHERE username_normalized = %s",
             ("old_user",),
         ).fetchone()
     assert "session_version" in columns
@@ -292,7 +299,7 @@ def test_oversized_current_password_is_rejected_without_changing_hash(app, clien
     login(client)
     with app.app_context():
         before = get_db().execute(
-            "SELECT password_hash FROM users WHERE username_normalized = ?",
+            "SELECT password_hash FROM users WHERE username_normalized = %s",
             ("alice",),
         ).fetchone()["password_hash"]
     _page, csrf = fetch_csrf(client, "/account/change-password")
@@ -313,7 +320,7 @@ def test_oversized_current_password_is_rejected_without_changing_hash(app, clien
     assert NEW_PASSWORD not in html
     with app.app_context():
         after = get_db().execute(
-            "SELECT password_hash FROM users WHERE username_normalized = ?",
+            "SELECT password_hash FROM users WHERE username_normalized = %s",
             ("alice",),
         ).fetchone()["password_hash"]
     assert after == before

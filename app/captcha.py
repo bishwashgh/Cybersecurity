@@ -193,13 +193,13 @@ def create_captcha(db, secret_key, now=None, replace_token=None):
     image_png = render_image(code)
 
     # Remove expired records and, when asked, the previous image's record.
-    db.execute("DELETE FROM captchas WHERE expires_at <= ?", (now,))
+    db.execute("DELETE FROM captchas WHERE expires_at <= %s", (now,))
     if isinstance(replace_token, str) and 0 < len(replace_token) <= MAX_TOKEN_LENGTH:
-        db.execute("DELETE FROM captchas WHERE token = ?", (replace_token,))
+        db.execute("DELETE FROM captchas WHERE token = %s", (replace_token,))
 
-    # Parameter markers (?) keep values out of the SQL text.
+    # Parameter markers (%s) keep values out of the SQL text.
     db.execute(
-        "INSERT INTO captchas (token, answer_hash, image_png, expires_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO captchas (token, answer_hash, image_png, expires_at) VALUES (%s, %s, %s, %s)",
         (token, answer_hash, image_png, now + TTL_SECONDS),
     )
     db.commit()
@@ -219,7 +219,7 @@ def consume_captcha(db, token, answer, secret_key, now=None):
     # DELETE ... RETURNING removes the row before the answer is checked. Two
     # requests cannot both use the same token, and a wrong guess uses it up.
     row = db.execute(
-        "DELETE FROM captchas WHERE token = ? RETURNING answer_hash, expires_at",
+        "DELETE FROM captchas WHERE token = %s RETURNING answer_hash, expires_at",
         (token,),
     ).fetchone()
     db.commit()

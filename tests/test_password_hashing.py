@@ -142,7 +142,7 @@ def test_registration_stores_an_argon2id_hash(app, client):
     assert response.status_code == 302
     with app.app_context():
         row = get_db().execute(
-            "SELECT password_hash FROM users WHERE username = ?", ("alice",)
+            "SELECT password_hash FROM users WHERE username = %s", ("alice",)
         ).fetchone()
 
     stored = row["password_hash"]

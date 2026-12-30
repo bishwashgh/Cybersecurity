@@ -1,7 +1,7 @@
 # Secure Registration Prototype
 
-A university cybersecurity assignment prototype. It uses Python, Flask, SQLite,
-HTML and CSS. The project is built one feature at a time.
+A university cybersecurity assignment prototype. It uses Python, Flask,
+PostgreSQL, HTML and CSS. The project is built one feature at a time.
 
 ## Current status
 
@@ -42,7 +42,7 @@ messages have one clear style.
 │   ├── __init__.py          # Flask application factory and settings
 │   ├── auth.py              # Account routes, password change and CAPTCHA
 │   ├── captcha.py           # CAPTCHA code, image and one-time server check
-│   ├── db.py                # SQLite connection and table definitions
+│   ├── db.py                # PostgreSQL connection and table definitions
 │   ├── errors.py            # Friendly pages for HTTP errors
 │   ├── login_lock.py        # Failed sign-in counts and temporary locks
 │   ├── password_history.py  # Recent password hashes for the reuse rule
@@ -63,7 +63,7 @@ messages have one clear style.
 │       ├── change_password.html
 │       └── error.html
 ├── tests/
-│   ├── conftest.py          # Test app, temporary database and helpers
+│   ├── conftest.py          # Test app, clean test database and helpers
 │   ├── test_register.py     # Feature 1 tests
 │   ├── test_password_strength.py # Feature 2 tests
 │   ├── test_captcha.py      # Feature 3 tests
@@ -72,7 +72,6 @@ messages have one clear style.
 │   ├── test_password_change.py   # Feature 6 tests
 │   ├── test_security.py     # Feature 7 tests
 │   └── test_interface.py    # Feature 8 tests
-├── instance/                # Local SQLite database (created on first run, ignored by git)
 ├── requirements.txt
 ├── pytest.ini
 ├── render.yaml              # Render Blueprint for cloud deployment
@@ -83,6 +82,15 @@ messages have one clear style.
 
 ## Run it locally
 
+The project needs a PostgreSQL database. Start one with Docker for local work:
+
+```bash
+docker run -d --name secure-register-db \
+  -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=secure_register \
+  -p 5432:5432 postgres:16
+```
+
 Use a virtual environment so the packages stay inside this project.
 
 ```bash
@@ -92,46 +100,62 @@ pip install -r requirements.txt
 python run.py
 ```
 
-Open <http://127.0.0.1:5000/register> to create an account, then
+The app creates its tables on start. Open
+<http://127.0.0.1:5000/register> to create an account, then
 <http://127.0.0.1:5000/login> to sign in.
 
 For a non-default configuration, set these environment variables:
 
 | Variable | Purpose |
 | --- | --- |
+| `DATABASE_URL` | PostgreSQL connection text. The default is `postgresql://postgres:postgres@localhost:5432/secure_register`. |
 | `SECRET_KEY` | Signs session cookies and keys CAPTCHA answer hashes. Set a long random value outside local development. |
 | `SESSION_COOKIE_SECURE=1` | Sends session cookies only over HTTPS. Leave it off for local HTTP. |
 | `FLASK_DEBUG=1` | Turns on Flask debug mode. Use only on your own machine. |
 
-The database is created at `instance/secure_register.sqlite3`. Set `DATA_DIR`
-to keep it in another folder.
+The local `psql` commands in the manual test scripts below use
+`PGPASSWORD=postgres psql -h localhost -U postgres -d secure_register`.
 
 ## Run the automated tests
+
+The tests need a PostgreSQL database of their own. With the Docker container
+from above running, create that database once:
+
+```bash
+docker exec secure-register-db createdb -U postgres secure_register_test
+```
+
+The tests drop and rebuild the `public` schema for each test. To use a
+different test database, set `TEST_DATABASE_URL`, for example
+`postgresql://postgres:postgres@localhost:5432/secure_register_test`.
 
 ```bash
 pytest
 ```
 
-The tests use a temporary database and a fixed test CAPTCHA code. The real
-application always uses a random code.
+The tests use a clean PostgreSQL schema and a fixed test CAPTCHA code. The
+real application always uses a random code.
 
 ## Deploy on Render
 
-This project has a Render Blueprint file, `render.yaml`.
+This project has a Render Blueprint file, `render.yaml`. The blueprint creates
+**two** services: one PostgreSQL database and one web service.
 
 1. Push this folder to a GitHub repository.
 2. In Render, choose **New > Blueprint** and pick the repository.
-3. Check the settings and click **Apply**. Render creates the web service and
-   sets `SECRET_KEY` and `SESSION_COOKIE_SECURE=1` for you.
+3. Check the settings and click **Apply**. Render creates the database and the
+   web service, sets `SECRET_KEY` and `SESSION_COOKIE_SECURE=1`, and fills
+   `DATABASE_URL` from the database connection.
 
-The service uses Gunicorn with one worker and four threads. One worker keeps
-one SQLite file and one CAPTCHA hash key. Do not raise the worker count.
+The service uses Gunicorn with one worker and four threads. The prototype can
+run more than one worker because the data is in PostgreSQL, but one worker is
+enough for a small demo.
 
-The blueprint uses the free plan. On the free plan the database resets when
-the service restarts or deploys, and the service sleeps after 15 minutes with
-no visits. For a database that stays, change `plan` to `starter` in
-`render.yaml`, remove the `#` marks from the `DATA_DIR` and `disk` lines, and
-apply again. The database file then lives on the disk at `/var/data`.
+The blueprint uses the free plans for the demo. Render deletes a free
+PostgreSQL database after a set time, and a free web service sleeps after 15
+minutes with no visits. For a database that stays, change the database
+`plan` in `render.yaml` to a paid plan such as `basic-256mb` and apply again.
+Check the current Render plans and prices.
 
 The `runtime.txt` file sets Python 3.13.7. If Render does not offer that
 version, change the value in `render.yaml` to a version that Render lists.
@@ -332,13 +356,12 @@ version, change the value in `render.yaml` to a version that Render lists.
 
 ## Manual test script for Step 4
 
-1. Stop the app. If an old `instance/secure_register.sqlite3` file exists from
-   Steps 1-3, delete it. Old accounts use the temporary scrypt hash. Start the
-   app again and create a new account.
+1. Start the app with the PostgreSQL database and create a new account. Old
+   SQLite files from Steps 1-3 are not used any more.
 2. Look at the stored row with this command:
 
    ```bash
-   .venv/bin/python -c "import sqlite3; c=sqlite3.connect('instance/secure_register.sqlite3'); print(c.execute('SELECT username, password_hash FROM users').fetchall())"
+   PGPASSWORD=postgres psql -h localhost -U postgres -d secure_register -c "SELECT username, password_hash FROM users;"
    ```
 
    The hash should start with `$argon2id$v=19$m=65536,t=3,p=4$`. It must not
@@ -374,14 +397,14 @@ version, change the value in `render.yaml` to a version that Render lists.
    It should work.
 
    ```bash
-   .venv/bin/python -c "import sqlite3, time; c=sqlite3.connect('instance/secure_register.sqlite3'); c.execute('UPDATE login_attempts SET locked_until = ?', (time.time() - 1,)); c.commit()"
+   PGPASSWORD=postgres psql -h localhost -U postgres -d secure_register -c "UPDATE login_attempts SET locked_until = extract(epoch from now()) - 1;"
    ```
 
 7. Check the `login_attempts` table with the command below. It must contain
    only a username, a count and a lock time. It must not contain a password.
 
    ```bash
-   .venv/bin/python -c "import sqlite3; c=sqlite3.connect('instance/secure_register.sqlite3'); print(c.execute('SELECT * FROM login_attempts').fetchall())"
+   PGPASSWORD=postgres psql -h localhost -U postgres -d secure_register -c "SELECT * FROM login_attempts;"
    ```
 
 8. Sign in, then try `/login` again. It should send you to `/account`.
@@ -412,7 +435,7 @@ version, change the value in `render.yaml` to a version that Render lists.
    per user and only Argon2id hashes, never plain passwords.
 
    ```bash
-   .venv/bin/python -c "import sqlite3; c=sqlite3.connect('instance/secure_register.sqlite3'); print(c.execute('SELECT user_id, COUNT(*) FROM password_history GROUP BY user_id').fetchall()); print(c.execute('SELECT password_hash FROM password_history ORDER BY id DESC LIMIT 5').fetchall())"
+   PGPASSWORD=postgres psql -h localhost -U postgres -d secure_register -c "SELECT user_id, COUNT(*) FROM password_history GROUP BY user_id;" -c "SELECT password_hash FROM password_history ORDER BY id DESC LIMIT 5;"
    ```
 
 10. Run `pytest`. The Feature 6 tests should pass.
@@ -548,8 +571,8 @@ version, change the value in `render.yaml` to a version that Render lists.
   a change after a set number of days. A change-frequency rule is a policy
   choice to record in the report.
 - Accounts made before Step 4 used the temporary Werkzeug scrypt hash and are
-  not accepted by the Argon2id checker. Delete the local database or create
-  new accounts. No migration is needed for this prototype.
+  not accepted by the Argon2id checker. Delete those rows or create a new
+  database. No migration is needed for this prototype.
 - Failed sign-in counters are kept per username, not per IP address. An
   attacker can lock a known username for 15 minutes on purpose. IP rate
   limiting is not in this prototype.

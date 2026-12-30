@@ -1,7 +1,6 @@
 """Tests for Feature 6: password change and the last-5 reuse rule."""
 
 import logging
-from pathlib import Path
 
 import pytest
 
@@ -9,6 +8,7 @@ from app.db import get_db, init_db
 from app.passwords import hash_password, verify_password
 from conftest import (
     CSRF_TOKEN_RE,
+    database_text,
     fetch_registration_form,
     submit_registration,
 )
@@ -110,7 +110,7 @@ def submit_change(
 def user_row(app, username="alice"):
     with app.app_context():
         return get_db().execute(
-            "SELECT * FROM users WHERE username_normalized = ?", (username,)
+            "SELECT * FROM users WHERE username_normalized = %s", (username,)
         ).fetchone()
 
 
@@ -121,7 +121,7 @@ def history_rows(app, username="alice"):
         return get_db().execute(
             "SELECT h.* FROM password_history h "
             "JOIN users u ON u.id = h.user_id "
-            "WHERE u.username_normalized = ? ORDER BY h.id DESC",
+            "WHERE u.username_normalized = %s ORDER BY h.id DESC",
             (username,),
         ).fetchall()
 
@@ -132,19 +132,19 @@ def set_password_history(app, username, passwords):
     with app.app_context():
         connection = get_db()
         user_id = connection.execute(
-            "SELECT id FROM users WHERE username_normalized = ?", (username,)
+            "SELECT id FROM users WHERE username_normalized = %s", (username,)
         ).fetchone()["id"]
         connection.execute(
-            "DELETE FROM password_history WHERE user_id = ?", (user_id,)
+            "DELETE FROM password_history WHERE user_id = %s", (user_id,)
         )
         hashes = [hash_password(password) for password in passwords]
         for password_hash in hashes:
             connection.execute(
-                "INSERT INTO password_history (user_id, password_hash) VALUES (?, ?)",
+                "INSERT INTO password_history (user_id, password_hash) VALUES (%s, %s)",
                 (user_id, password_hash),
             )
         connection.execute(
-            "UPDATE users SET password_hash = ? WHERE id = ?",
+            "UPDATE users SET password_hash = %s WHERE id = %s",
             (hashes[-1], user_id),
         )
         connection.commit()
@@ -166,8 +166,7 @@ def test_registration_adds_current_password_hash_to_history(app, client):
     assert verify_password(history[0]["password_hash"], PASSWORD)
     assert PASSWORD not in history[0]["password_hash"]
 
-    raw_database = Path(app.config["DATABASE"]).read_bytes()
-    assert PASSWORD.encode("utf-8") not in raw_database
+    assert PASSWORD not in database_text(app)
 
 
 def test_init_db_backfills_history_for_accounts_without_rows(app, client):
@@ -190,7 +189,7 @@ def test_deleting_user_removes_password_history(app, client):
     with app.app_context():
         connection = get_db()
         connection.execute(
-            "DELETE FROM users WHERE username_normalized = ?", ("alice",)
+            "DELETE FROM users WHERE username_normalized = %s", ("alice",)
         )
         connection.commit()
 
@@ -386,9 +385,9 @@ def test_successful_change_updates_hash_history_and_login(app, client):
     assert verify_password(user["password_hash"], NEW_PASSWORD)
     assert not verify_password(user["password_hash"], PASSWORD)
 
-    raw_database = Path(app.config["DATABASE"]).read_bytes()
-    assert PASSWORD.encode("utf-8") not in raw_database
-    assert NEW_PASSWORD.encode("utf-8") not in raw_database
+    stored_text = database_text(app)
+    assert PASSWORD not in stored_text
+    assert NEW_PASSWORD not in stored_text
 
     # Log out, then check that only the new password works.
     match = CSRF_TOKEN_RE.search(html)
