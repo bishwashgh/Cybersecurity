@@ -76,7 +76,8 @@ messages have one clear style.
 ├── pytest.ini
 ├── render.yaml              # Render Blueprint for cloud deployment
 ├── runtime.txt              # Python version for Render
-├── run.py
+├── run.py                   # Local development server
+├── wsgi.py                  # Production entry point for Gunicorn
 └── README.md
 ```
 
@@ -147,9 +148,13 @@ This project has a Render Blueprint file, `render.yaml`. The blueprint creates
    web service, sets `SECRET_KEY` and `SESSION_COOKIE_SECURE=1`, and fills
    `DATABASE_URL` from the database connection.
 
-The service uses Gunicorn with one worker and four threads. The prototype can
-run more than one worker because the data is in PostgreSQL, but one worker is
+The service uses Gunicorn with one worker and four threads. Gunicorn loads
+`wsgi:app` from `wsgi.py`, which calls `create_app()`. The prototype can run
+more than one worker because the data is in PostgreSQL, but one worker is
 enough for a small demo.
+
+Render runs the start command in bash. Do not write `app:create_app()` in the
+start command: bash reads the brackets as a syntax error.
 
 The blueprint uses the free plans for the demo. Render deletes a free
 PostgreSQL database after a set time, and a free web service sleeps after 15
