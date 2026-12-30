@@ -1,0 +1,29 @@
+# Render Blueprint for the secure registration prototype.
+# Create a Blueprint in Render and pick this repository.
+# Free plan: the service sleeps after 15 minutes of no visits and the
+# database resets on each deploy or restart. For a database that survives,
+# change plan to "starter" and remove the "#" marks from the disk lines.
+
+services:
+  - type: web
+    name: secure-register
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # Gunicorn is the production server. One worker keeps the SQLite file
+    # and the per-process CAPTCHA hash key consistent.
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 app:create_app()
+    healthCheckPath: /login
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.7"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SESSION_COOKIE_SECURE
+        value: "1"
+      # - key: DATA_DIR
+      #   value: /var/data
+    # disk:
+    #   name: secure-register-data
+    #   mountPath: /var/data
+    #   sizeGB: 1

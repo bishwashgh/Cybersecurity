@@ -1,0 +1,576 @@
+# Secure Registration Prototype
+
+A university cybersecurity assignment prototype. It uses Python, Flask, SQLite,
+HTML and CSS. The project is built one feature at a time.
+
+## Current status
+
+**Step 1 is complete:** user registration with a username, password, confirm
+password, duplicate-name rejection and a server-checked CAPTCHA.
+
+**Step 2 is complete:** our own password strength algorithm, live feedback in
+the page and server-side rejection of weak passwords.
+
+**Step 3 is complete:** the CAPTCHA image is distorted more strongly, refresh
+replaces the old token, and focused CAPTCHA tests check the image, one-time
+use, expiry and refresh.
+
+**Step 4 is complete:** passwords are hashed with Argon2id. Each password gets
+a new random salt. The plain password is never stored or logged.
+
+**Step 5 is complete:** sign-in with Argon2id checks, a temporary 15-minute
+lock after 5 failed attempts, a protected account page and logout.
+
+**Step 6 is complete:** signed-in users can change their password. The new
+password must pass the strength rules and must not match the current password
+or any of the last 5 passwords.
+
+**Step 7 is complete:** security review and hardening. Forms are limited in
+size, SQL uses only parameter markers, every form and the CAPTCHA refresh
+carry a per-session CSRF token, session cookies use safe flags, security
+headers are sent on every reply, and a password change ends other sessions.
+
+**Step 8 is complete:** final interface polish. All features are built.
+Error pages use the site design, pages have a skip link, and the error
+messages have one clear style.
+
+## Project layout
+
+```text
+.
+├── app/
+│   ├── __init__.py          # Flask application factory and settings
+│   ├── auth.py              # Account routes, password change and CAPTCHA
+│   ├── captcha.py           # CAPTCHA code, image and one-time server check
+│   ├── db.py                # SQLite connection and table definitions
+│   ├── errors.py            # Friendly pages for HTTP errors
+│   ├── login_lock.py        # Failed sign-in counts and temporary locks
+│   ├── password_history.py  # Recent password hashes for the reuse rule
+│   ├── passwords.py         # Argon2id password hashing and checking
+│   ├── password_strength.py # Own password strength algorithm
+│   ├── security.py          # CSRF token helpers and security headers
+│   ├── validation.py        # Server-side input rules
+│   ├── static/
+│   │   ├── css/style.css    # Mobile-first styles
+│   │   ├── js/password-strength.js # Live password strength feedback
+│   │   └── js/register.js   # CAPTCHA refresh button
+│   └── templates/
+│       ├── base.html
+│       ├── register.html
+│       ├── registered.html
+│       ├── login.html
+│       ├── account.html
+│       ├── change_password.html
+│       └── error.html
+├── tests/
+│   ├── conftest.py          # Test app, temporary database and helpers
+│   ├── test_register.py     # Feature 1 tests
+│   ├── test_password_strength.py # Feature 2 tests
+│   ├── test_captcha.py      # Feature 3 tests
+│   ├── test_password_hashing.py  # Feature 4 tests
+│   ├── test_login.py        # Feature 5 tests
+│   ├── test_password_change.py   # Feature 6 tests
+│   ├── test_security.py     # Feature 7 tests
+│   └── test_interface.py    # Feature 8 tests
+├── instance/                # Local SQLite database (created on first run, ignored by git)
+├── requirements.txt
+├── pytest.ini
+├── render.yaml              # Render Blueprint for cloud deployment
+├── runtime.txt              # Python version for Render
+├── run.py
+└── README.md
+```
+
+## Run it locally
+
+Use a virtual environment so the packages stay inside this project.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python run.py
+```
+
+Open <http://127.0.0.1:5000/register> to create an account, then
+<http://127.0.0.1:5000/login> to sign in.
+
+For a non-default configuration, set these environment variables:
+
+| Variable | Purpose |
+| --- | --- |
+| `SECRET_KEY` | Signs session cookies and keys CAPTCHA answer hashes. Set a long random value outside local development. |
+| `SESSION_COOKIE_SECURE=1` | Sends session cookies only over HTTPS. Leave it off for local HTTP. |
+| `FLASK_DEBUG=1` | Turns on Flask debug mode. Use only on your own machine. |
+
+The database is created at `instance/secure_register.sqlite3`. Set `DATA_DIR`
+to keep it in another folder.
+
+## Run the automated tests
+
+```bash
+pytest
+```
+
+The tests use a temporary database and a fixed test CAPTCHA code. The real
+application always uses a random code.
+
+## Deploy on Render
+
+This project has a Render Blueprint file, `render.yaml`.
+
+1. Push this folder to a GitHub repository.
+2. In Render, choose **New > Blueprint** and pick the repository.
+3. Check the settings and click **Apply**. Render creates the web service and
+   sets `SECRET_KEY` and `SESSION_COOKIE_SECURE=1` for you.
+
+The service uses Gunicorn with one worker and four threads. One worker keeps
+one SQLite file and one CAPTCHA hash key. Do not raise the worker count.
+
+The blueprint uses the free plan. On the free plan the database resets when
+the service restarts or deploys, and the service sleeps after 15 minutes with
+no visits. For a database that stays, change `plan` to `starter` in
+`render.yaml`, remove the `#` marks from the `DATA_DIR` and `disk` lines, and
+apply again. The database file then lives on the disk at `/var/data`.
+
+The `runtime.txt` file sets Python 3.13.7. If Render does not offer that
+version, change the value in `render.yaml` to a version that Render lists.
+
+## What Step 1 does
+
+1. **Registration form:** username, password, confirm password and CAPTCHA.
+2. **Server-side input rules:** username is 3 to 20 letters, numbers or
+   underscores. Password is 8 to 128 characters. Both passwords must match.
+3. **Duplicate usernames:** checked without case sensitivity, so `Alice` and
+   `alice` are the same name. A database `UNIQUE` constraint also stops races.
+4. **Human check:** a distorted 6-character image is made with Pillow. The
+   answer is never in the page, JSON or cookie. The server stores a keyed hash
+   and checks the typed answer. A token works once, wrong guesses use it up,
+   and it expires after 3 minutes. The **New code** button replaces the image,
+   removes the old token and keeps the typed form values.
+5. **Safe storage:** the database stores a password hash, not the plain
+   password. Since Step 4 the hash is Argon2id. No password is written to logs.
+6. **Basic protections already in place:** parameter markers for all SQL,
+   CSRF tokens on every form, and `HttpOnly` / `SameSite=Lax` session cookies.
+
+## What Step 2 does
+
+1. **Own strength algorithm** (`app/password_strength.py`):
+   - **Length:** 8 to 11 characters get 1 point, 12 to 15 get 2, 16 or more get 3.
+   - **Variety:** 1 point each for lowercase, uppercase, numbers and symbols.
+   - **Common passwords:** checked against a short list. Simple swaps such as
+     `P@ssw0rd` and added digits such as `password123` are caught too.
+   - **Repeated characters:** `aaa` and similar runs are blocked.
+   - **Sequences:** `abc`, `123`, `cba` and `321` are blocked.
+   - **Username inside the password:** blocked, without case sensitivity.
+   - Score 0 to 7. Weak is 0 to 3 or any blocker. Medium is 4 to 5. Strong is 6 to 7.
+2. **Live feedback:** the page shows a bar, Weak / Medium / Strong, and short
+   tips while the user types. The user name is rechecked when it changes.
+   The browser gets the same common-password list from the page.
+3. **Server check:** the server runs the same rules on submit and rejects weak
+   passwords with a clear reason. The browser script is only for help; changing
+   it cannot bypass the server check.
+
+## What Step 3 does
+
+1. **Distorted image** (`app/captcha.py`): each of the six characters gets a
+   random size, a turn of up to 24 degrees, a small side shift and a vertical
+   offset. Dots and thin curved lines sit behind and over the text. The
+   alphabet leaves out `0`, `O`, `1`, `I` and `L`.
+2. **Server-side storage:** only a keyed HMAC-SHA256 hash of `token:answer` is
+   stored. The key is `SECRET_KEY`. The database has no plain answer. The page,
+   the JSON reply and the cookies never contain the answer.
+3. **One-time check:** the check removes the token before it compares the
+   answer. A wrong answer uses up the token. Two requests cannot both use the
+   same token.
+4. **Expiry:** a token lasts 180 seconds. An expired image returns 404. Expired
+   rows are removed when a new CAPTCHA is made.
+5. **Refresh:** the **New code** button sends the current token with the CSRF
+   header. The server creates a new image and removes the old token in one
+   transaction. A failed refresh keeps the old token. Typed form values stay.
+6. **Input checks:** tokens are limited to 128 characters and answers to 32.
+   Unknown, expired and used tokens all fail with the same message.
+
+## What Step 4 does
+
+1. **Argon2id hashing** (`app/passwords.py`): the registration route sends the
+   plain password to `hash_password()`. It returns an Argon2id hash string.
+   The hash is slow and uses memory on purpose, so guessing is costly.
+2. **Random salt for each password:** the library makes a new random salt for
+   every call. Two users with the same password get different hashes. The salt
+   and the settings are stored inside the hash string, so no extra columns
+   are needed.
+3. **Settings:** 64 MiB of memory, 3 passes, 4 lanes, a 32-byte hash and a
+   16-byte salt. The stored string starts with `$argon2id$v=19$` and records
+   these values, for example `m=65536,t=3,p=4`.
+4. **Checking a password:** `verify_password()` reads the settings from the
+   stored string, hashes the typed password with the same salt and compares
+   the results in constant time. A wrong password or a bad stored hash
+   returns `False` without an error.
+5. **No plain text in storage or logs:** validation runs before hashing, so an
+   empty or oversized password never reaches the hash step. Passwords are not
+   written to the database, the page, the session or the logs.
+6. **Ready for login:** `needs_rehash()` reports when an old hash uses weaker
+   settings. The sign-in flow uses it to upgrade a hash after a correct login.
+   The temporary Werkzeug scrypt hashes from Steps 1-3 are not accepted.
+
+## What Step 5 does
+
+1. **Sign-in page** (`/login`): username, password and a CSRF token. Empty
+   fields get separate, clear messages. A wrong password, an unknown username
+   and a username with a bad format all get the same message: “Incorrect
+   username or password.” The typed password is never sent back or logged.
+2. **Password check and timing:** the username is trimmed and matched without
+   case sensitivity. The password is checked with Argon2id. For an unknown
+   username the route checks a dummy Argon2id hash, so the reply time does not
+   show whether the account exists. A correct sign-in also upgrades an old
+   Argon2id hash when its settings are weaker than the current ones.
+3. **Failed-attempt counter** (`app/login_lock.py`): the `login_attempts`
+   table stores a count and a lock end time for each normalized username.
+   Unknown usernames are counted in the same way. After 5 failed attempts the
+   username is locked for 15 minutes. A locked request gets HTTP 429 and the
+   message “Too many failed attempts. Try again in … minutes.” with a
+   `Retry-After` header.
+4. **During and after a lock:** even the correct password is rejected while
+   the lock is active. Extra tries do not extend the lock. After it expires,
+   the next wrong password starts a fresh count at 1. A correct sign-in
+   removes the counter row.
+5. **Session:** a correct sign-in clears the old session first, then stores
+   `user_id` and `username`. This stops an attacker from reusing a session
+   value from before sign-in. The session lasts 30 minutes.
+6. **Account and logout:** `/account` is only for signed-in users; guests are
+   sent to `/login`. The navigation bar changes when signed in. Logout is a
+   POST form with a CSRF token. It clears the session and returns to `/login`.
+7. **Limits:** the lock is per username, not per IP address. An attacker can
+   still try 5 passwords per 15 minutes for each username, and can lock a
+   known username on purpose. IP rate limiting and a CAPTCHA on sign-in are
+   not in this prototype. See Notes and limits.
+
+## What Step 6 does
+
+1. **Change password page** (`/account/change-password`): only for signed-in
+   users. It asks for the current password, a new password and the new
+   password again, with a CSRF token. Passwords are never sent back or logged.
+2. **Server checks:** the new password uses the Step 2 length and strength
+   rules, including the username check. The two new passwords must match. The
+   server then checks the current password with Argon2id. The form stays on
+   the page with clear messages when a check fails, and nothing is saved.
+3. **Recent-password history** (`app/password_history.py`): the
+   `password_history` table stores Argon2id hashes only. Each user keeps at
+   most 5 rows, newest first. Registration adds the first hash. Accounts made
+   before Step 6 get their current hash added when the app starts. The current
+   password counts as one of the 5.
+4. **Reuse rule:** the new password is checked against every recent hash with
+   `verify_password()`. If it matches, the page says “Choose a password you
+   have not used in your last 5 passwords.” The current password is always
+   included, even for an older account with no history rows.
+5. **Saving:** the new Argon2id hash goes into `users.password_hash` and
+   `password_history` in one commit. The old hash stays in the history. After
+   5 different passwords, the oldest row is removed, so a password that is no
+   longer in the stored 5 can be used again. The current session stays signed
+   in, and other sessions for that user end.
+6. **Live feedback:** the new password field shows the same strength bar and
+   tips as registration. The browser gets the common-password list from the
+   page. The server still runs the full check.
+
+## Manual test script for Step 1
+
+1. Start the app and open `/register`. Check that the page fits a narrow phone
+   screen and that the labels and hints are readable.
+2. Submit with empty fields. The page should mark each problem and show a new
+   CAPTCHA. Passwords must be empty again.
+3. Enter `ab` as the username. The page should say the username needs at least
+   3 characters.
+4. Enter a valid username and two different passwords. The page should say the
+   passwords do not match.
+5. Enter the wrong CAPTCHA code. The page should reject it and show a new
+   image. The old code should not work again.
+6. Create an account with a correct code. The success page should appear.
+7. Open a new `/register` page and try the same username with different upper
+   and lower case letters. The page should say the username is already taken.
+8. Select **New code** a few times. Only the image should change; typed values
+   should stay.
+9. Leave a page open for more than 3 minutes, then submit. The page should say
+   the CAPTCHA expired and show a new one.
+
+## Manual test script for Step 2
+
+1. Open `/register` and type `password123`. The bar should be red and say Weak,
+   with a tip about common passwords.
+2. Type `Sunflower9` with username `alice`. The bar should say Medium and show
+   tips about length and symbols.
+3. Type `Correct-Horse-42`. The bar should say Strong and show no tips.
+4. Type `Aaa1!bbb`, then `Abcdefg1!`. Both should show Weak with a tip about
+   repeated characters or sequences.
+5. Type username `alice` and password `Alice-Str0ng-2026!`. The page should say
+   Weak and tip about the username. Change the username to `bob` and the same
+   password should become Strong.
+6. Bypass the browser script (for example, disable JavaScript) and submit
+   `password123`. The server should reject it and show a clear error.
+
+## Manual test script for Step 3
+
+1. Open `/register` and look at the image. The six characters should be
+   readable, but turned and crossed by lines. Select **New code** a few times
+   to see different images.
+2. Type a username and password, then select **New code**. The typed values
+   should stay, the image should change and the answer box should be empty.
+3. Use the browser developer tools to inspect the page source, the
+   `/captcha/new` reply, the cookies and the image address. The CAPTCHA
+   answer must not appear in any of them.
+4. Read a code, select **New code**, then type the old code and submit. The
+   page should reject it as wrong or has expired.
+5. Read a code, type it and submit with a username that is too short. The
+   page should show a new image. Type the old code again with a valid form.
+   It should be rejected, because the old token was already used.
+6. Submit a correct code with a valid form. Then use the browser Back button
+   and submit the same code again. It should be rejected.
+7. Leave the page open for more than 3 minutes, then submit the code. It
+   should be rejected as expired.
+8. Type the code with lowercase letters and a space in the middle. It should
+   still work.
+
+## Manual test script for Step 4
+
+1. Stop the app. If an old `instance/secure_register.sqlite3` file exists from
+   Steps 1-3, delete it. Old accounts use the temporary scrypt hash. Start the
+   app again and create a new account.
+2. Look at the stored row with this command:
+
+   ```bash
+   .venv/bin/python -c "import sqlite3; c=sqlite3.connect('instance/secure_register.sqlite3'); print(c.execute('SELECT username, password_hash FROM users').fetchall())"
+   ```
+
+   The hash should start with `$argon2id$v=19$m=65536,t=3,p=4$`. It must not
+   contain your plain password.
+3. Create a second account with the same password. Its hash should be
+   different from the first hash, because each hash uses a new random salt.
+4. Create two accounts with different passwords. Check that both rows start
+   with `$argon2id$` and look random after the settings part.
+5. Run `pytest`. The Feature 4 tests should pass. They check the hash format,
+   the salt, wrong passwords, bad stored hashes and that registration stores
+   an Argon2id hash.
+6. Watch the app output while you create an account. The plain password must
+   not appear in the output.
+
+## Manual test script for Step 5
+
+1. Start the app and create an account, or use an existing one. Open `/login`.
+   Check that the page fits a narrow phone screen and has a link to create an
+   account.
+2. Submit with empty fields. The page should show “Enter your username.” and
+   “Enter your password.”
+3. Type your username with different upper and lower case letters and the
+   correct password. You should reach the account page. The top bar should
+   show “My account” and “Log out”.
+4. Select **Log out**. You should return to `/login` with a sign-out message.
+   Open `/account` directly. It should send you back to `/login`.
+5. Try a wrong password for your username. The page should say “Incorrect
+   username or password.” Repeat 4 more times (5 wrong tries in total). The
+   fifth try should show “Too many failed attempts. Try again in 15 minutes.”
+   and a status code of 429 in the browser developer tools.
+6. Try the correct password now. It should still be rejected with the lock
+   message. Run the command below to end the lock early, then sign in again.
+   It should work.
+
+   ```bash
+   .venv/bin/python -c "import sqlite3, time; c=sqlite3.connect('instance/secure_register.sqlite3'); c.execute('UPDATE login_attempts SET locked_until = ?', (time.time() - 1,)); c.commit()"
+   ```
+
+7. Check the `login_attempts` table with the command below. It must contain
+   only a username, a count and a lock time. It must not contain a password.
+
+   ```bash
+   .venv/bin/python -c "import sqlite3; c=sqlite3.connect('instance/secure_register.sqlite3'); print(c.execute('SELECT * FROM login_attempts').fetchall())"
+   ```
+
+8. Sign in, then try `/login` again. It should send you to `/account`.
+9. Run `pytest`. The Feature 5 tests should pass.
+
+## Manual test script for Step 6
+
+1. Sign in and open `/account`. Select **Change password**.
+2. Submit with all fields empty. The page should show messages for all three
+   fields.
+3. Type the wrong current password and a strong new password. The page should
+   say “Your current password is not correct.” The typed passwords must be
+   empty again.
+4. Type the correct current password and `password123` as the new password.
+   The bar should show Weak with tips. Submit and check that the server also
+   rejects it with a clear reason.
+5. Use two different new passwords. The page should say “The passwords do not
+   match.”
+6. Change to a strong new password, for example `Silver-River-84`. The account
+   page should show the success message. Log out. The old password should fail
+   and the new password should work.
+7. Open **Change password** again and try to change back to the old password.
+   The page should reject it with the last-5 message.
+8. Change the password 4 more times to different strong passwords. Try the
+   passwords from those last 5 changes. All of them should be refused. A
+   password older than those 5 should be accepted.
+9. Check the history table with the command below. It must show at most 5 rows
+   per user and only Argon2id hashes, never plain passwords.
+
+   ```bash
+   .venv/bin/python -c "import sqlite3; c=sqlite3.connect('instance/secure_register.sqlite3'); print(c.execute('SELECT user_id, COUNT(*) FROM password_history GROUP BY user_id').fetchall()); print(c.execute('SELECT password_hash FROM password_history ORDER BY id DESC LIMIT 5').fetchall())"
+   ```
+
+10. Run `pytest`. The Feature 6 tests should pass.
+
+## What Step 7 does
+
+1. **Request limits** (`app/__init__.py`): a request body can be at most
+   16 KiB (16 * 1024 bytes). A form can have at most 20 parts, and each field
+   can be at most 16 KiB. Too much data gets HTTP 413. The change-password
+   form also refuses a current password longer than 128 characters before
+   hashing, so an attacker cannot force a slow hash on a huge value.
+2. **SQL safety:** every query uses `?` markers and passes values as data,
+   never as SQL text. The only fixed SQL text in `app/db.py` is the table
+   names and the column add for older databases. The CAPTCHA image route
+   looks up the token with a parameter marker. Tests send SQL text as a
+   token and check that it returns 404.
+3. **CSRF protection** (`app/security.py`): each session has a random CSRF
+   token. Every form has a hidden `csrf_token` field, and the CAPTCHA refresh
+   sends the token in the `X-CSRF-Token` header. The server compares tokens
+   with a constant-time check. A wrong or missing token gets HTTP 400. Login
+   and logout clear the session, so the next page gets a new token.
+4. **Secure session cookies:** the cookie name is `secure_register_session`,
+   with `HttpOnly`, `SameSite=Lax`, `Path=/` and a 30-minute lifetime. When
+   `SESSION_COOKIE_SECURE=1`, the cookie gets the `Secure` flag and replies
+   also send `Strict-Transport-Security`. The cookie is signed but not
+   secret, so it holds only `user_id`, `username`, `session_version` and the
+   CSRF token, never a password or password hash.
+5. **Other sessions end after a password change:** the `users` table has a
+   `session_version` number. A sign-in stores the current number in the
+   session, and each signed-in request checks it. A password change adds 1 in
+   the same UPDATE as the new hash. The current session gets the new number.
+   Other sessions still hold the old number and are sent to `/login`.
+   Older databases get the column added on start.
+6. **Security headers** (`app/security.py`): every reply, including static
+   files and error pages, sends:
+   - `Content-Security-Policy`: scripts, styles and images can load only from
+     this site; no inline script or style, no plugins, no framing by other
+     sites.
+   - `X-Content-Type-Options: nosniff`
+   - `X-Frame-Options: DENY`
+   - `Referrer-Policy: no-referrer`
+   - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+   - `Cache-Control: no-store` on pages, so the browser cache does not keep
+     private pages.
+7. **No inline styles:** the strength bar now gets its width and colour from
+   CSS rules and a `data-level` attribute. This keeps the strict CSP with no
+   `unsafe-inline`.
+8. **Input rules shared:** the CAPTCHA, login and change-password routes keep
+   the Step 1-6 checks. Tests cover old users tables, oversized current
+   passwords and stale session versions.
+
+## Manual test script for Step 7
+
+1. Start the app and open `/login`. Open the browser developer tools, then the
+   Network tab, and reload. Select the page reply and check the response
+   headers. You should see `Content-Security-Policy`, `X-Content-Type-Options`,
+   `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` and
+   `Cache-Control: no-store`.
+2. Look at the reply for `/static/css/style.css`. It should also have the
+   security headers, but not `Cache-Control: no-store`.
+3. Open `/no-such-page`. The 404 page should still have the security headers.
+4. Check the `Set-Cookie` header on the first reply. The cookie name should be
+   `secure_register_session`, with `HttpOnly`, `SameSite=Lax` and `Path=/`.
+   `Secure` should be absent because you use local HTTP.
+5. Stop the app and start it again with `SESSION_COOKIE_SECURE=1 python run.py`.
+   Load `/login` over HTTP. The cookie should now have `Secure` and the reply
+   should have `Strict-Transport-Security`. If the browser then drops the
+   cookie on plain HTTP, that is expected. Start again without the variable
+   for normal local use.
+6. Remove the hidden `csrf_token` field with the developer tools on `/login`,
+   type a valid username and password and submit. The page should return
+   HTTP 400 with an expired-session message and not sign you in.
+7. Open `/register` and add many extra input fields with the developer tools.
+   Submit. The server should return HTTP 413.
+8. Sign in in two different browsers or windows (two sessions). In the first
+   window, change the password. Reload `/account` in the second window. It
+   should send you to `/login`.
+9. Sign in, then select **Log out**. Use the browser Back button and try to
+   submit a form with the old page. It should return HTTP 400.
+10. Run `pytest`. The Feature 7 tests and all older tests should pass.
+
+## What Step 8 does
+
+1. **Friendly error pages** (`app/errors.py`, `app/templates/error.html`):
+   HTTP 400, 404, 405, 413, 429 and 500 errors now use the same card, styles
+   and header as the normal pages. Each page has one short title, one clear
+   message and a **Go to the start page** button. A specific message from a
+   route is kept. For example, a bad logout form shows “Your session has
+   expired. Reload the account page and try again.” Internal error details are
+   not shown.
+2. **Skip link:** every page starts with a hidden **Skip to main content**
+   link. It appears when a keyboard user presses Tab, so they can move past
+   the top bar. The main area has `id="main-content"` for the link.
+3. **Error-message review:** form messages say what is wrong and what to do
+   next. Messages for a field stay next to that field, and messages for the
+   whole form sit at the top of the card. Field errors are linked with
+   `aria-describedby` and marked with `aria-invalid`.
+4. **Small layout checks:** all pages use the mobile viewport setting. Buttons,
+   links and fields keep a minimum touch height of 44 pixels. The header,
+   error page and form pages use the same width and spacing.
+
+## Manual test script for Step 8
+
+1. Open `/no-such-page`. You should see a styled **Page not found** page with
+   the site header, one clear message and a **Go to the start page** button.
+   Select the button. It should open the right page for your sign-in state.
+2. Submit a sign-in form with a missing or wrong CSRF token. You should see a
+   styled **Bad request** page with the session message.
+3. Send a form that is too large, for example with the browser developer tools
+   or with `curl`. You should see a styled **Form too large** page.
+4. Open `/register` on a narrow phone screen. Check that the form, the CAPTCHA
+   image, the strength bar and the buttons fit the screen.
+5. Press Tab from the top of a page. The **Skip to main content** link should
+   appear first. Press Enter. The focus should move to the main area.
+6. Read the messages on purpose: empty fields, a short username, a weak
+   password, a wrong CAPTCHA, a duplicate username, a wrong current password
+   and a reused password. Each message should say what is wrong in plain
+   words.
+7. Run `pytest`. The Feature 8 tests and all older tests should pass.
+
+## Notes and limits
+
+- This is a teaching prototype, not a production system.
+- Passwords are checked against the 5 stored hashes, which include the current
+  password. A password that has dropped out of the stored 5 can be used again.
+- The change form checks the current password but does not use the sign-in
+  lock counter. Guessing the current password through this form is not
+  rate-limited.
+- A password change ends other sessions through `session_version`. The
+  prototype still has no server-side list of sessions, so a signed-in session
+  lasts up to 30 minutes unless the user logs out.
+- The prototype lets a user change a password at any time. It does not force
+  a change after a set number of days. A change-frequency rule is a policy
+  choice to record in the report.
+- Accounts made before Step 4 used the temporary Werkzeug scrypt hash and are
+  not accepted by the Argon2id checker. Delete the local database or create
+  new accounts. No migration is needed for this prototype.
+- Failed sign-in counters are kept per username, not per IP address. An
+  attacker can lock a known username for 15 minutes on purpose. IP rate
+  limiting is not in this prototype.
+- Rows in `login_attempts` for usernames that are never used again stay in
+     the table until the next try for that name. A cleanup job is not in this
+   prototype.
+- The Argon2id settings are chosen for a local prototype. Check the time and
+  memory use on the target machine before changing them.
+- The common-password list is short and for teaching. A real system uses a
+  much larger leaked-password list.
+- The browser and server rules are written twice, in Python and JavaScript.
+  They must be kept in step when the rules change. The server is the authority.
+- CAPTCHA requests are not rate-limited. The form part limit and body limit
+  still apply to them. Rate limiting is not in this prototype.
+- CAPTCHA tokens are not tied to a session. A token and its answer can be used
+  by any client until the token expires. Session binding and rate limiting are
+  not in this prototype.
+- The `Content-Security-Policy` forbids inline scripts and styles. The small
+  JSON block that gives the common-password list to the browser is data, not
+  a script, so it is allowed. If a new inline script or style is added later,
+  it must move into a file under `app/static/` first.
+- The CAPTCHA font is loaded from a common system path. If none exists, Pillow's
+  built-in font is used. For a portable submission, a font file can be bundled
+  later.
