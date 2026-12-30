@@ -24,7 +24,7 @@ services:
     # Gunicorn is the production server. Several workers can share the
     # PostgreSQL database, but one worker is enough for a small prototype.
     startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 wsgi:app
-    healthCheckPath: /login
+    healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: "3.13.7"

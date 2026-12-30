@@ -10,6 +10,7 @@ from . import db
 from . import errors
 from . import security
 from .auth import auth_bp
+from .health import health_bp
 
 
 def create_app(test_config=None):
@@ -56,6 +57,7 @@ def create_app(test_config=None):
     errors.init_app(app)
     security.init_app(app)
     app.register_blueprint(auth_bp)
+    app.register_blueprint(health_bp)
 
     # Templates call csrf_token() to put a hidden token in each form.
     app.jinja_env.globals["csrf_token"] = security.get_csrf_token

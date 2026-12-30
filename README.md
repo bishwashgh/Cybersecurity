@@ -44,6 +44,7 @@ messages have one clear style.
 │   ├── captcha.py           # CAPTCHA code, image and one-time server check
 │   ├── db.py                # PostgreSQL connection and table definitions
 │   ├── errors.py            # Friendly pages for HTTP errors
+│   ├── health.py            # /health check for Render and uptime monitors
 │   ├── login_lock.py        # Failed sign-in counts and temporary locks
 │   ├── password_history.py  # Recent password hashes for the reuse rule
 │   ├── passwords.py         # Argon2id password hashing and checking
@@ -71,7 +72,8 @@ messages have one clear style.
 │   ├── test_login.py        # Feature 5 tests
 │   ├── test_password_change.py   # Feature 6 tests
 │   ├── test_security.py     # Feature 7 tests
-│   └── test_interface.py    # Feature 8 tests
+│   ├── test_interface.py    # Feature 8 tests
+│   └── test_health.py       # Health check endpoint tests
 ├── requirements.txt
 ├── pytest.ini
 ├── render.yaml              # Render Blueprint for cloud deployment
@@ -164,6 +166,31 @@ Check the current Render plans and prices.
 
 The `runtime.txt` file sets Python 3.13.7. If Render does not offer that
 version, change the value in `render.yaml` to a version that Render lists.
+
+### Keep the free web service awake
+
+A free Render web service sleeps after 15 minutes with no visits. The app has
+a public health check at `GET /health`. It runs `SELECT 1` on the database and
+returns JSON:
+
+- `200` with `{"status": "ok", "database": "ok"}` when the database answers.
+- `503` with `{"status": "error", "database": "down"}` when it does not.
+
+The check needs no login and no CSRF token, and it sets no cookie. It shows
+only if the service and database work. It does not show error details.
+
+To stop the sleep, make a free monitor at UptimeRobot:
+
+1. Create an account at <https://uptimerobot.com>.
+2. Click **Add New Monitor**.
+3. Set **Monitor Type** to `HTTP(s)`.
+4. Set **Friendly Name** to `secure-register`.
+5. Set **URL** to `https://<your-service>.onrender.com/health`.
+6. Set **Monitoring Interval** to 5 minutes, then click **Create Monitor**.
+
+Render sleeps after 15 minutes, so a visit every 5 minutes keeps the service
+awake. This keeps only the web service awake. A free Render PostgreSQL
+database still has its own expiry date.
 
 ## What Step 1 does
 
