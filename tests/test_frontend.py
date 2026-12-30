@@ -7,13 +7,17 @@ from pathlib import Path
 FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
 
 
-def load_frontend_app():
+def load_frontend_module():
     spec = importlib.util.spec_from_file_location(
         "frontend_service_app", FRONTEND_DIR / "app.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.app
+    return module
+
+
+def load_frontend_app():
+    return load_frontend_module().app
 
 
 def test_frontend_pages_render_with_mobile_viewport_and_skip_link():
@@ -90,11 +94,32 @@ def test_frontend_health_and_api_show_503_when_backend_is_down(monkeypatch):
 
     health = client.get("/health")
     assert health.status_code == 503
-    assert health.get_json() == {"status": "error", "backend": "down"}
+    body = health.get_json()
+    assert body["status"] == "error"
+    assert body["backend"] == "down"
+    assert body["reason"] == "backend not reachable"
 
     api = client.get("/api/csrf")
     assert api.status_code == 503
     assert "not reachable" in api.get_json()["error"]
+
+
+def test_backend_url_normalisation():
+    module = load_frontend_module()
+    for raw, expected in (
+        ("", "http://127.0.0.1:5000"),
+        ("   ", "http://127.0.0.1:5000"),
+        ("https://secure-register.onrender.com", "https://secure-register.onrender.com"),
+        ("https://secure-register.onrender.com/", "https://secure-register.onrender.com"),
+        ("secure-register.onrender.com", "https://secure-register.onrender.com"),
+        ("secure-register.onrender.com:", "https://secure-register.onrender.com"),
+        ("http://127.0.0.1:5000/", "http://127.0.0.1:5000"),
+        ("127.0.0.1:5000", "http://127.0.0.1:5000"),
+        ("localhost", "http://localhost:5000"),
+        ("secure-register", "http://secure-register:10000"),
+        ("secure-register:10000", "http://secure-register:10000"),
+    ):
+        assert module._backend_url(raw) == expected, raw
 
 
 def test_frontend_unknown_page_shows_friendly_error():

@@ -7,7 +7,7 @@ token and no database rows.
 """
 
 import psycopg
-from flask import Blueprint, jsonify
+from flask import Blueprint, current_app, jsonify
 
 from . import db
 
@@ -21,8 +21,9 @@ def health():
     try:
         connection = db.get_db()
         connection.execute("SELECT 1")
-    except psycopg.Error:
-        # Report only that the database is down. Never send details or secrets.
+    except psycopg.Error as error:
+        # Log only a short reason. Never send details or secrets to the browser.
+        current_app.logger.warning("Health check database error: %s", error)
         response = jsonify(status="error", database="down")
         response.status_code = 503
         return response

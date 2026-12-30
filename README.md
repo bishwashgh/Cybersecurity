@@ -188,10 +188,25 @@ Both services use Gunicorn with one worker and four threads. The backend loads
 `wsgi:app` from `wsgi.py`. The frontend runs
 `gunicorn --chdir frontend wsgi:app` and loads `frontend/wsgi.py`.
 
-If the frontend shows "The account service is not reachable", the automatic
-`BACKEND_URL` value is wrong. Open the frontend web service in Render, go to
-**Environment**, set `BACKEND_URL` to the backend public address (for example
-`https://secure-register.onrender.com`), save and redeploy.
+If the frontend shows "The account service is not reachable", or its `/health`
+returns `503`:
+
+1. Open the frontend `/health` page in a browser. The `reason` field shows
+   `backend returned 503` when the backend answers but its database is down,
+   or `backend not reachable` when the frontend cannot connect.
+2. Open the backend `/health` page in a browser. `200` means the backend and
+   database are fine. `503` with `"database": "down"` means the backend
+   cannot reach PostgreSQL. Open the backend service in Render, check the
+   **Logs** for `Health check database error`, and check that the database
+   service still exists and is available. A free Render PostgreSQL database
+   is deleted after its expiry date.
+3. Open the frontend logs in Render. A line that starts with
+   `Backend health check failed for` shows the address the frontend tried.
+   If it shows `http://127.0.0.1:5000`, the `BACKEND_URL` variable is empty.
+4. If `BACKEND_URL` is wrong or empty, open the frontend web service in
+   Render, go to **Environment**, set `BACKEND_URL` to the backend public
+   address (for example `https://secure-register.onrender.com`), save and
+   redeploy.
 
 Render runs the start command in bash. Do not write `app:create_app()` in the
 start command: bash reads the brackets as a syntax error.

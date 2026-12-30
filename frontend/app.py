@@ -32,10 +32,12 @@ _FORWARD_RESPONSE_HEADERS = ("Content-Type", "Retry-After")
 
 
 def _backend_url(raw):
-    """Normalise the backend address.
+    """Turn a bare host name from Render into a full URL.
 
-    A bare host name from Render is turned into a URL. A host without a dot
-    is treated as a private service address on the default Gunicorn port.
+    A name with a dot, such as ``myservice.onrender.com``, gets ``https``.
+    A private name with no dot gets ``http`` and the default Gunicorn port.
+    A value that already has a scheme is kept. A local name gets ``http``
+    and port 5000 when no port is given.
     """
 
     raw = (raw or "").strip().rstrip("/")
@@ -43,17 +45,18 @@ def _backend_url(raw):
         return "http://127.0.0.1:5000"
     if "://" in raw:
         return raw
+    raw = raw.rstrip(":")
 
     host, sep, port = raw.partition(":")
-    if host in ("localhost", "127.0.0.1"):
-        scheme = "http"
-    elif "." not in host:
-        scheme = "http"
-    else:
-        scheme = "https"
-    if not sep and scheme == "http" and host not in ("localhost", "127.0.0.1"):
-        port = "10000"
-    return f"{scheme}://{raw}" if sep else f"{scheme}://{raw}:{port}"
+    local = host in ("localhost", "127.0.0.1")
+    scheme = "http" if (local or "." not in host) else "https"
+    if sep and port:
+        return f"{scheme}://{host}:{port}"
+    if scheme == "https":
+        return f"https://{host}"
+    if local:
+        return f"http://{host}:5000"
+    return f"http://{host}:10000"
 
 
 FRONTEND_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -111,7 +114,10 @@ def _proxy(path):
         status = error.code
         body = error.read()
         response_headers = error.headers
-    except (urlerror.URLError, TimeoutError, OSError):
+    except (urlerror.URLError, TimeoutError, OSError, ValueError) as error:
+        app.logger.warning(
+            "Backend request failed for %s: %s", target, getattr(error, "reason", error)
+        )
         if path.startswith("/api/"):
             return (
                 jsonify(
@@ -145,15 +151,50 @@ def proxy_captcha(subpath):
 def health():
     """Return 200 only when this service and the backend both answer."""
 
+    backend = app.config["BACKEND_URL"]
     try:
-        with urlrequest.urlopen(
-            app.config["BACKEND_URL"] + "/health", timeout=5
-        ) as backend_response:
+        with urlrequest.urlopen(backend + "/health", timeout=5) as backend_response:
             if backend_response.status == 200:
                 return jsonify(status="ok", backend="ok")
-    except (urlerror.URLError, TimeoutError, OSError):
-        pass
-    return jsonify(status="error", backend="down"), 503
+            app.logger.warning(
+                "Backend health check: %s/health returned %s",
+                backend,
+                backend_response.status,
+            )
+            return (
+                jsonify(
+                    status="error",
+                    backend="down",
+                    reason=f"backend returned {backend_response.status}",
+                ),
+                503,
+            )
+    except urlerror.HTTPError as error:
+        app.logger.warning(
+            "Backend health check: %s/health returned %s", backend, error.code
+        )
+        return (
+            jsonify(
+                status="error",
+                backend="down",
+                reason=f"backend returned {error.code}",
+            ),
+            503,
+        )
+    except (urlerror.URLError, TimeoutError, OSError, ValueError) as error:
+        app.logger.warning(
+            "Backend health check failed for %s/health: %s",
+            backend,
+            getattr(error, "reason", error),
+        )
+        return (
+            jsonify(
+                status="error",
+                backend="down",
+                reason="backend not reachable",
+            ),
+            503,
+        )
 
 
 @app.get("/")
