@@ -52,7 +52,7 @@ SWIPE_HEIGHT = 160
 SWIPE_PIECE_SIZE = 56
 SWIPE_PIECE_Y = 48
 SWIPE_MAX_SLIDE = SWIPE_WIDTH - SWIPE_PIECE_SIZE
-SWIPE_TOLERANCE = 6
+SWIPE_TOLERANCE = 4
 
 CAPTCHA_KINDS = ("text", "image", "swipe")
 DEFAULT_KIND = "text"
@@ -148,36 +148,45 @@ def render_image(code):
         raise ValueError("CAPTCHA code must use 4 to 8 allowed characters.")
 
     rng = secrets.SystemRandom()
-    image = Image.new(
-        "RGB",
-        (WIDTH, HEIGHT),
-        (rng.randint(238, 250), rng.randint(240, 250), rng.randint(242, 252)),
-    )
+
+    # A soft vertical gradient makes the background less flat than one colour.
+    top_colour = (rng.randint(238, 250), rng.randint(240, 251), rng.randint(244, 254))
+    bottom_colour = (rng.randint(212, 230), rng.randint(218, 236), rng.randint(228, 244))
+    image = Image.new("RGB", (WIDTH, HEIGHT), top_colour)
     draw = ImageDraw.Draw(image)
+    for y in range(HEIGHT):
+        ratio = y / max(1, HEIGHT - 1)
+        row_colour = tuple(
+            int(top_colour[channel] + (bottom_colour[channel] - top_colour[channel]) * ratio)
+            for channel in range(3)
+        )
+        draw.line((0, y, WIDTH, y), fill=row_colour)
 
     # Coloured dots make simple character cutting harder.
-    for _ in range(140):
+    for _ in range(190):
         x = rng.randint(0, WIDTH - 1)
         y = rng.randint(0, HEIGHT - 1)
         radius = rng.randint(1, 2)
-        shade = rng.randint(165, 220)
-        colour = (shade, shade, min(255, shade + rng.randint(0, 20)))
+        shade = rng.randint(150, 215)
+        colour = (shade, shade, min(255, shade + rng.randint(0, 25)))
         draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=colour)
 
-    # One light wave sits behind the text.
-    _draw_curved_line(draw, rng, 1)
+    # Two light waves sit behind the text.
+    for _ in range(2):
+        _draw_curved_line(draw, rng, rng.choice((1, 2)))
 
     tile_width, tile_height = 48, 64
     margin = 12
     step = (WIDTH - 2 * margin) / len(code)
 
     for index, character in enumerate(code):
-        # Draw one character on a transparent tile so it can be turned and
-        # moved alone. A different font size for each letter adds more noise.
+        # Draw one character on a transparent tile so it can be turned, sheared
+        # and moved alone. A different font size and angle for each letter add
+        # more noise for OCR tools while a person can still read the code.
         tile = Image.new("RGBA", (tile_width, tile_height), (0, 0, 0, 0))
         tile_draw = ImageDraw.Draw(tile)
-        font = _load_font(rng.randint(29, 35))
-        ink = (rng.randint(10, 70), rng.randint(10, 70), rng.randint(25, 100), 255)
+        font = _load_font(rng.randint(26, 36))
+        ink = (rng.randint(8, 62), rng.randint(8, 62), rng.randint(20, 92), 255)
         tile_draw.text(
             (tile_width / 2, tile_height / 2),
             character,
@@ -187,26 +196,52 @@ def render_image(code):
         )
 
         turned = tile.rotate(
-            rng.uniform(-24, 24),
+            rng.uniform(-31, 31),
             resample=Image.Resampling.BICUBIC,
             expand=True,
         )
-        centre_x = margin + index * step + step / 2 + rng.uniform(-2.5, 2.5)
-        centre_y = HEIGHT / 2 + rng.uniform(-7, 7)
+        # A small slant makes each glyph shape different.
+        shear = rng.uniform(-0.20, 0.20)
+        width, height = turned.size
+        turned = turned.transform(
+            (width, height),
+            Image.Transform.AFFINE,
+            (1, shear, -shear * height / 2, 0, 1, 0),
+            resample=Image.Resampling.BICUBIC,
+            fillcolor=(0, 0, 0, 0),
+        )
+        centre_x = margin + index * step + step / 2 + rng.uniform(-3, 3)
+        centre_y = HEIGHT / 2 + rng.uniform(-8, 8)
         left = int(round(centre_x - turned.width / 2))
         top = int(round(centre_y - turned.height / 2))
         image.paste(turned, (left, top), turned)
 
-    # Two more thin waves cross the text but leave most strokes readable.
-    for _ in range(2):
+    # Three more waves cross the text but leave most strokes readable.
+    for _ in range(3):
         _draw_curved_line(draw, rng, rng.choice((1, 2)))
 
+    # Small outlined arcs cross the letters and break clean edges.
+    for _ in range(7):
+        x = rng.randint(0, WIDTH)
+        y = rng.randint(0, HEIGHT)
+        radius = rng.randint(6, 20)
+        shade = rng.randint(90, 160)
+        colour = (shade, shade, min(255, shade + rng.randint(0, 30)))
+        start = rng.randint(0, 180)
+        draw.arc(
+            (x - radius, y - radius, x + radius, y + radius),
+            start,
+            start + rng.randint(100, 240),
+            fill=colour,
+            width=rng.choice((1, 2)),
+        )
+
     # A few light dots over the text add noise without hiding the letters.
-    for _ in range(60):
+    for _ in range(95):
         x = rng.randint(0, WIDTH - 1)
         y = rng.randint(0, HEIGHT - 1)
         radius = 1
-        shade = rng.randint(150, 210)
+        shade = rng.randint(135, 205)
         colour = (shade, shade, min(255, shade + rng.randint(0, 25)))
         draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=colour)
 
@@ -308,15 +343,36 @@ def render_image_challenge(rng=None):
             font=label_font,
             fill=(70, 86, 104),
         )
+        # A few small marks in each cell add noise.
+        for _ in range(10):
+            dx = rng.randint(14, cell - 14)
+            dy = rng.randint(14, cell - 14)
+            radius = rng.randint(1, 2)
+            mark = rng.randint(150, 200)
+            draw.ellipse(
+                (left + dx - radius, top + dy - radius, left + dx + radius, top + dy + radius),
+                fill=(mark, mark, min(255, mark + 20)),
+            )
+
+        # Draw the shape on its own layer and turn it a little, so a simple
+        # shape matcher does not see the same upright drawing every time.
         colour = palette[rng.randrange(len(palette))]
+        layer = Image.new("RGBA", (cell, cell), (0, 0, 0, 0))
+        layer_draw = ImageDraw.Draw(layer)
         _draw_shape(
-            draw,
+            layer_draw,
             shapes[index],
-            left + cell / 2,
-            top + cell / 2 + 8,
-            72,
-            colour,
+            cell / 2,
+            cell / 2 + 8,
+            70,
+            colour + (255,),
         )
+        turned = layer.rotate(
+            rng.uniform(-24, 24),
+            resample=Image.Resampling.BICUBIC,
+            expand=False,
+        )
+        image.paste(turned, (left, top), turned)
 
     prompt = f"Which cell shows the {target_shape}?"
     return answer, _save_png(image), prompt
@@ -377,6 +433,21 @@ def render_swipe_challenge(rng=None):
             width=rng.randint(2, 5),
         )
 
+    # Outlined boxes add detail that is not part of the puzzle piece.
+    for _ in range(6):
+        rx = rng.randint(0, width - 44)
+        ry = rng.randint(0, height - 28)
+        box_colour = (
+            rng.randint(60, 140),
+            rng.randint(90, 180),
+            rng.randint(150, 230),
+        )
+        draw.rectangle(
+            (rx, ry, rx + rng.randint(16, 40), ry + rng.randint(10, 24)),
+            outline=box_colour,
+            width=rng.randint(1, 2),
+        )
+
     paper = ImageDraw.Draw(base)
     for _ in range(90):
         px = rng.randint(0, width - 1)
@@ -418,13 +489,28 @@ def _canonical_answer(kind, answer):
     return _normalize_answer(answer)
 
 
-def create_captcha(db, secret_key, now=None, replace_token=None, kind=DEFAULT_KIND):
+def _owner_hash(owner, secret_key):
+    """Keyed hash of the session value that owns a CAPTCHA, or None."""
+
+    if not isinstance(owner, str) or not owner:
+        return None
+    return _answer_hash("captcha-owner", owner, secret_key)
+
+
+def create_captcha(
+    db,
+    secret_key,
+    now=None,
+    replace_token=None,
+    kind=DEFAULT_KIND,
+    owner=None,
+):
     """Save a new CAPTCHA and return its public token.
 
     ``kind`` is one of ``text``, ``image`` or ``swipe``. When ``replace_token``
     is a valid token string, that old record is removed in the same
     transaction. The refresh button uses this so only the newest challenge
-    works.
+    works. When ``owner`` is given, only that session can use the challenge.
     """
 
     if kind not in CAPTCHA_KINDS:
@@ -462,16 +548,29 @@ def create_captcha(db, secret_key, now=None, replace_token=None, kind=DEFAULT_KI
     # Parameter markers (%s) keep values out of the SQL text.
     db.execute(
         "INSERT INTO captchas "
-        "(token, answer_hash, image_png, piece_png, kind, prompt, expires_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-        (token, answer_hash, image_png, piece_png, kind, prompt, now + TTL_SECONDS),
+        "(token, answer_hash, owner_hash, image_png, piece_png, kind, prompt, expires_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        (
+            token,
+            answer_hash,
+            _owner_hash(owner, secret_key),
+            image_png,
+            piece_png,
+            kind,
+            prompt,
+            now + TTL_SECONDS,
+        ),
     )
     db.commit()
     return token
 
 
-def consume_captcha(db, token, answer, secret_key, now=None):
-    """Check and delete a CAPTCHA in one step. Return True only when valid."""
+def consume_captcha(db, token, answer, secret_key, now=None, owner=None):
+    """Check and delete a CAPTCHA in one step. Return True only when valid.
+
+    A token made with ``owner`` is accepted only with the same owner value.
+    A wrong owner uses up the token, as a wrong answer does.
+    """
 
     if not isinstance(token, str) or not isinstance(answer, str):
         return False
@@ -484,13 +583,20 @@ def consume_captcha(db, token, answer, secret_key, now=None):
     # requests cannot both use the same token, and a wrong guess uses it up.
     row = db.execute(
         "DELETE FROM captchas WHERE token = %s "
-        "RETURNING answer_hash, expires_at, kind",
+        "RETURNING answer_hash, owner_hash, expires_at, kind",
         (token,),
     ).fetchone()
     db.commit()
 
     if row is None or row["expires_at"] <= now:
         return False
+
+    # The challenge belongs to the session that asked for it.
+    stored_owner = row.get("owner_hash")
+    if stored_owner is not None:
+        expected_owner = _owner_hash(owner, secret_key)
+        if expected_owner is None or not hmac.compare_digest(stored_owner, expected_owner):
+            return False
 
     kind = row.get("kind") or DEFAULT_KIND
 

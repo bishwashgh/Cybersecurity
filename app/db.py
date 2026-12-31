@@ -27,6 +27,7 @@ SCHEMA = (
         kind        TEXT             NOT NULL DEFAULT 'text',
         prompt      TEXT             NOT NULL DEFAULT '',
         answer_hash TEXT             NOT NULL,
+        owner_hash  TEXT,
         image_png   BYTEA            NOT NULL,
         piece_png   BYTEA,
         expires_at  DOUBLE PRECISION NOT NULL
@@ -102,6 +103,10 @@ def init_db():
     )
     connection.execute(
         "ALTER TABLE captchas ADD COLUMN IF NOT EXISTS piece_png BYTEA"
+    )
+    # Session binding for CAPTCHA tokens.
+    connection.execute(
+        "ALTER TABLE captchas ADD COLUMN IF NOT EXISTS owner_hash TEXT"
     )
 
     # Accounts made before Step 7 have no session_version column. The fixed

@@ -185,6 +185,7 @@ def new_captcha():
             _secret_key(),
             replace_token=previous_token if isinstance(previous_token, str) else None,
             kind=kind,
+            owner=get_csrf_token(),
         )
     except ValueError:
         return jsonify(error="Unknown CAPTCHA type."), 400
@@ -213,7 +214,11 @@ def register():
 
     # 1. Check the CAPTCHA on the server. Even a wrong answer uses it up.
     if not consume_captcha(
-        db.get_db(), captcha_token, captcha_answer, _secret_key()
+        db.get_db(),
+        captcha_token,
+        captcha_answer,
+        _secret_key(),
+        owner=get_csrf_token(),
     ):
         return (
             jsonify(

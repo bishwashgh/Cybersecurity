@@ -42,7 +42,7 @@ from .password_history import (
     replace_current_hash,
 )
 from .password_strength import COMMON_PASSWORDS, MAX_PASSWORD_LENGTH
-from .security import csrf_is_valid
+from .security import csrf_is_valid, get_csrf_token
 from .validation import (
     USERNAME_PATTERN,
     validate_password_change,
@@ -67,7 +67,7 @@ def _secret_key():
 def _render_register_page(errors=None, username=""):
     """Show the form with a fresh CAPTCHA. Passwords are never sent back."""
 
-    token = create_captcha(get_db(), _secret_key())
+    token = create_captcha(get_db(), _secret_key(), owner=get_csrf_token())
     return render_template(
         "register.html",
         captcha_token=token,
@@ -176,7 +176,13 @@ def register_submit():
         return _render_register_page(errors, username), 400
 
     # 2. Check the CAPTCHA on the server. The token is used up here.
-    if not consume_captcha(get_db(), captcha_token, captcha_answer, _secret_key()):
+    if not consume_captcha(
+        get_db(),
+        captcha_token,
+        captcha_answer,
+        _secret_key(),
+        owner=get_csrf_token(),
+    ):
         errors = {"captcha": "That CAPTCHA was wrong or has expired. Enter the new code."}
         return _render_register_page(errors, username)
 
@@ -450,7 +456,11 @@ def new_captcha():
         return response
 
     token = create_captcha(
-        get_db(), _secret_key(), replace_token=previous_token, kind=kind
+        get_db(),
+        _secret_key(),
+        replace_token=previous_token,
+        kind=kind,
+        owner=get_csrf_token(),
     )
     # The server-rendered page still uses the simple text challenge, so this
     # legacy reply keeps its first fields. The JSON API sends the full payload.

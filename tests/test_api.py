@@ -137,6 +137,30 @@ def test_register_api_creates_an_account_and_rejects_reuse(client, app):
     assert "already taken" in duplicate.get_json()["errors"]["username"]
 
 
+def test_register_api_rejects_captcha_from_another_session(app):
+    first = app.test_client()
+    second = app.test_client()
+    csrf_first = get_csrf(first)
+    captcha = new_captcha(first, csrf_first, "text")
+    csrf_second = get_csrf(second)
+
+    response = post_json(
+        second,
+        "/api/register",
+        {
+            "username": "alice",
+            "password": PASSWORD,
+            "confirm_password": PASSWORD,
+            "captcha_token": captcha["token"],
+            "captcha_answer": TEST_CAPTCHA_CODE,
+        },
+        csrf_second,
+    )
+
+    assert response.status_code == 422
+    assert "wrong or has expired" in response.get_json()["errors"]["captcha"]
+
+
 def test_register_api_requires_csrf_and_does_not_use_up_captcha_on_bad_csrf(client, app):
     csrf = get_csrf(client)
     captcha = new_captcha(client, csrf, "text")

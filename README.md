@@ -316,10 +316,10 @@ PostgreSQL database still has its own expiry date.
    - **Swipe puzzle:** a picture with a dark hole and a separate piece. The
      user drags a slider until the piece fills the hole. The server accepts a
      position within 6 pixels of the target, so a human can finish by eye.
-   For all three types, the answer is never in the page, JSON or cookie. The
-   server stores a keyed hash and checks the answer. A token works once, wrong
-   guesses use it up, and it expires after 3 minutes. The **New challenge**
-   button replaces it with a fresh challenge of the same type.
+   For all three types, the answer is never in the page, JSON or cookie.    The server stores a keyed hash and checks the answer. A token works once, wrong
+   guesses use it up, and it expires after 3 minutes. Each token is also tied to
+   the browser session that asked for it, so another session cannot use it. The
+   **New challenge** button replaces it with a fresh challenge of the same type.
 5. **Safe storage:** the database stores a password hash, not the plain
    password. Since Step 4 the hash is Argon2id. No password is written to logs.
 6. **Basic protections already in place:** parameter markers for all SQL,
@@ -345,13 +345,17 @@ PostgreSQL database still has its own expiry date.
 
 ## What Step 3 does
 
-1. **Distorted image** (`app/captcha.py`): each of the six characters gets a
-   random size, a turn of up to 24 degrees, a small side shift and a vertical
-   offset. Dots and thin curved lines sit behind and over the text. The
-   alphabet leaves out `0`, `O`, `1`, `I` and `L`.
+1. **Distorted image** (`app/captcha.py`): the code sits on a soft gradient
+   with dense dots. Each of the six characters gets a random size, a turn of up
+   to 31 degrees, a small slant, a side shift and a vertical offset. Curved
+   waves and small arcs cross the text, and the picture shapes are turned a
+   little too. The alphabet leaves out `0`, `O`, `1`, `I` and `L`.
 2. **Server-side storage:** only a keyed HMAC-SHA256 hash of `token:answer` is
    stored. The key is `SECRET_KEY`. The database has no plain answer. The page,
-   the JSON reply and the cookies never contain the answer.
+   the JSON reply and the cookies never contain the answer. Every challenge is
+   also tied to the session that asked for it, so a copied token from another
+   browser fails and is used up. The swipe puzzle accepts 4 pixels around the
+   target, so a random position is less likely to pass.
 3. **One-time check:** the check removes the token before it compares the
    answer. A wrong answer uses up the token. Two requests cannot both use the
    same token.

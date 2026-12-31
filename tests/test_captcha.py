@@ -35,6 +35,13 @@ def check_captcha(app, token, answer, now=None):
         return consume_captcha(get_db(), token, answer, TEST_SECRET_KEY, now=now)
 
 
+def check_captcha_owner(app, token, answer, owner, now=None):
+    with app.app_context():
+        return consume_captcha(
+            get_db(), token, answer, TEST_SECRET_KEY, now=now, owner=owner
+        )
+
+
 def captcha_row(app, token):
     with app.app_context():
         return get_db().execute(
@@ -127,6 +134,30 @@ def test_unknown_token_is_rejected(app):
     assert check_captcha(app, "not-a-real-token", TEST_CAPTCHA_CODE, now=1000) is False
 
 
+def test_captcha_token_works_only_for_its_owner(app):
+    with app.app_context():
+        db = get_db()
+        token = create_captcha(db, TEST_SECRET_KEY, now=1000, owner="session-a")
+
+    assert (
+        check_captcha_owner(app, token, TEST_CAPTCHA_CODE, "session-b", now=1001)
+        is False
+    )
+    # A wrong owner uses up the token, as a wrong answer does.
+    assert captcha_row(app, token) is None
+
+
+def test_captcha_token_accepts_its_owner(app):
+    with app.app_context():
+        db = get_db()
+        token = create_captcha(db, TEST_SECRET_KEY, now=1000, owner="session-a")
+
+    assert (
+        check_captcha_owner(app, token, TEST_CAPTCHA_CODE, "session-a", now=1001)
+        is True
+    )
+
+
 def test_expired_token_is_rejected_and_deleted(app):
     valid_token = make_captcha(app, now=1000)
     expired_token = make_captcha(app, now=1000)
@@ -216,8 +247,10 @@ def test_consumed_captcha_image_is_no_longer_served(app, client):
     _response, token, csrf = fetch_registration_form(client)
 
     with app.app_context():
+        with client.session_transaction() as session:
+            owner = session["_csrf_token"]
         consumed = consume_captcha(
-            get_db(), token, TEST_CAPTCHA_CODE, TEST_SECRET_KEY
+            get_db(), token, TEST_CAPTCHA_CODE, TEST_SECRET_KEY, owner=owner
         )
     assert consumed is True
     assert client.get(f"/captcha/{token}.png").status_code == 404
