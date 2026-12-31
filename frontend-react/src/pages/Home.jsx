@@ -63,12 +63,12 @@ function FeatureIcon({ name }) {
 }
 
 export default function Home() {
-    useTitle("Secure Register | Home");
+    useTitle("AegisID | Security overview");
     return (
         <>
             <section className="hero hero-split" aria-labelledby="home-title">
                 <div className="hero-copy">
-                    <p className="eyebrow">Cybersecurity course project</p>
+                    <p className="eyebrow">AegisID &middot; Cybersecurity course project</p>
                     <h1 id="home-title">Secure accounts start here.</h1>
                     <p className="lead">
                         Create an account with strong password rules, a human check and real password hashing.
@@ -87,7 +87,12 @@ export default function Home() {
 
                 <div className="hero-visual" aria-hidden="true">
                     <div className="shield-card">
-                        <span className="shield-mark">SR</span>
+                        <span className="shield-mark">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-3z" />
+                                <path d="M9 12l2 2 4-4" />
+                            </svg>
+                        </span>
                         <p className="shield-title">Secure by design</p>
                         <ul className="shield-list">
                             <li>Password storage <span>Argon2id</span></li>

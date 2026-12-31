@@ -4,7 +4,7 @@ import { api } from "../lib/api.js";
 import { useTitle } from "../lib/useTitle.js";
 
 export default function Account() {
-    useTitle("Your account | Secure Register");
+    useTitle("Your account | AegisID");
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const [account, setAccount] = useState(null);

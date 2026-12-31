@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useTitle } from "../lib/useTitle.js";
 
 export default function Registered() {
-    useTitle("Account created | Secure Register");
+    useTitle("Account created | AegisID");
     return (
         <section className="auth-card center" aria-labelledby="registered-title">
             <div className="success-badge" aria-hidden="true">&#10003;</div>

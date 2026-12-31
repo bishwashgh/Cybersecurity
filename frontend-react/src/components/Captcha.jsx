@@ -102,10 +102,34 @@ const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
     const isText = kind === "text";
     const isImage = kind === "image";
     const isSwipe = kind === "swipe";
+    const ready = isSwipe ? Number(answer) > 0 : answer.trim().length > 0;
+
+    const refreshButton = (
+        <button
+            type="button"
+            className="captcha-refresh"
+            aria-label="Get a new challenge"
+            title="Get a new challenge"
+            disabled={busy}
+            onClick={refresh}
+        >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M20 12a8 8 0 10-2.6 5.9" />
+                <path d="M20 5.5V12h-6.2" />
+            </svg>
+        </button>
+    );
 
     return (
         <fieldset className="captcha-box">
-            <legend>Human check</legend>
+            <legend className="sr-only">CAPTCHA verification</legend>
+
+            <div className="captcha-head">
+                <span className="captcha-title" aria-hidden="true">CAPTCHA Verification</span>
+                <span className={"captcha-badge" + (ready ? " is-ready" : "")}>
+                    {ready ? "\u2713 Ready" : "Required"}
+                </span>
+            </div>
 
             <div className="captcha-tabs" role="tablist" aria-label="CAPTCHA type">
                 {KINDS.map((item) => (
@@ -125,15 +149,34 @@ const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
 
             <p className="captcha-prompt">{data ? data.prompt : "Loading challenge..."}</p>
 
-            <div className="captcha-stage" hidden={isSwipe}>
-                {data && (
-                    <img
-                        className="captcha-image"
-                        alt={isText ? "Text CAPTCHA image" : "Four shapes in cells A to D"}
-                        draggable="false"
-                        src={apiUrl(data.imageUrl)}
+            <div className={"captcha-row" + (isText ? "" : " is-single")}>
+                <div className="captcha-stage" hidden={isSwipe}>
+                    {data && (
+                        <img
+                            className="captcha-image"
+                            alt={isText ? "Text CAPTCHA image" : "Four shapes in cells A to D"}
+                            draggable="false"
+                            src={apiUrl(data.imageUrl)}
+                        />
+                    )}
+                    {refreshButton}
+                </div>
+
+                <div className="captcha-answer-row" hidden={!isText}>
+                    <label htmlFor="captcha-answer">Type the characters</label>
+                    <input
+                        type="text"
+                        id="captcha-answer"
+                        name="captcha_answer"
+                        maxLength="12"
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        spellCheck="false"
+                        placeholder="Enter code"
+                        value={isText ? answer : ""}
+                        onChange={(event) => setAnswer(event.target.value)}
                     />
-                )}
+                </div>
             </div>
 
             <div className="captcha-choices" role="group" aria-label="Pick the correct cell" hidden={!isImage}>
@@ -194,33 +237,10 @@ const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
                 <p className="help">Drag the slider until the piece fills the dark hole.</p>
             </div>
 
-            <div className="captcha-answer-row" hidden={!isText}>
-                <label htmlFor="captcha-answer">Type the characters in the image</label>
-                <input
-                    type="text"
-                    id="captcha-answer"
-                    name="captcha_answer"
-                    maxLength="12"
-                    autoComplete="off"
-                    autoCapitalize="characters"
-                    spellCheck="false"
-                    value={isText ? answer : ""}
-                    onChange={(event) => setAnswer(event.target.value)}
-                />
-            </div>
-
             <div className="captcha-actions">
-                <button
-                    type="button"
-                    className="button button-secondary button-small"
-                    disabled={busy}
-                    onClick={refresh}
-                >
-                    New challenge
-                </button>
-                <span className="help" role="status" aria-live="polite">{status}</span>
+                <span className="captcha-status" role="status" aria-live="polite">{status}</span>
+                <span className="captcha-note">Each challenge works once and expires after 3 minutes.</span>
             </div>
-            <p className="help">Each challenge works once and expires after 3 minutes.</p>
         </fieldset>
     );
 });

@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api.js";
 import { useTitle } from "../lib/useTitle.js";
+import PasswordInput from "../components/PasswordInput.jsx";
 
 export default function Login() {
-    useTitle("Sign in | Secure Register");
+    useTitle("Sign In | AegisID");
     const navigate = useNavigate();
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
@@ -62,7 +63,7 @@ export default function Login() {
         <section className="auth-card" aria-labelledby="login-title">
             <header className="card-head">
                 <p className="eyebrow">Welcome back</p>
-                <h1 id="login-title">Sign in</h1>
+                <h1 id="login-title">Sign In</h1>
                 <p className="intro">Use the username and password from your account.</p>
             </header>
 
@@ -89,12 +90,12 @@ export default function Login() {
 
                 <div className="field">
                     <label htmlFor="password">Password</label>
-                    <input
-                        type="password"
+                    <PasswordInput
                         id="password"
                         name="password"
                         maxLength="128"
                         autoComplete="current-password"
+                        placeholder="Enter your password"
                         required
                         aria-invalid={errors.password ? "true" : undefined}
                         value={password}

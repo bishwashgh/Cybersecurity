@@ -3,9 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api.js";
 import { useTitle } from "../lib/useTitle.js";
 import PasswordStrength from "../components/PasswordStrength.jsx";
+import PasswordInput from "../components/PasswordInput.jsx";
 
 export default function ChangePassword() {
-    useTitle("Change password | Secure Register");
+    useTitle("Change password | AegisID");
     const navigate = useNavigate();
     const [username, setUsername] = useState("...");
     const [currentPassword, setCurrentPassword] = useState("");
@@ -90,8 +91,7 @@ export default function ChangePassword() {
             <form onSubmit={onSubmit} noValidate>
                 <div className="field">
                     <label htmlFor="current_password">Current password</label>
-                    <input
-                        type="password"
+                    <PasswordInput
                         id="current_password"
                         name="current_password"
                         maxLength="128"
@@ -106,8 +106,7 @@ export default function ChangePassword() {
 
                 <div className="field">
                     <label htmlFor="new_password">New password</label>
-                    <input
-                        type="password"
+                    <PasswordInput
                         id="new_password"
                         name="new_password"
                         minLength="8"
@@ -128,8 +127,7 @@ export default function ChangePassword() {
 
                 <div className="field">
                     <label htmlFor="confirm_password">Confirm new password</label>
-                    <input
-                        type="password"
+                    <PasswordInput
                         id="confirm_password"
                         name="confirm_password"
                         maxLength="128"
