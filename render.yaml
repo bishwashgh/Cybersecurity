@@ -5,14 +5,16 @@
 #   2. secure-register           - Python web service: JSON API at /api/*,
 #                                  CAPTCHA images at /captcha/*, health at
 #                                  /health and the old server-rendered pages
-#   3. secure-register-frontend  - React web service (Node). Serves the new
-#                                  interface and forwards /api/* and /captcha/*
-#                                  to the Python service. Open this URL.
+#   3. secure-register-frontend  - React static site. Serves the built React
+#                                  files from the CDN and rewrites /api/* and
+#                                  /captcha/* to the Python service. Open this
+#                                  URL.
 #
 # The free plans are for a demo. Render's free PostgreSQL is deleted after a
 # set time, and a free web service sleeps after 15 minutes with no visits.
-# For a database that stays, change the database plan to a paid plan such as
-# "basic-256mb" (check the current Render plans and prices).
+# A static site does not sleep. For a database that stays, change the database
+# plan to a paid plan such as "basic-256mb" (check the current Render plans
+# and prices).
 
 databases:
   - name: secure-register-db
@@ -46,21 +48,45 @@ services:
           name: secure-register-db
           property: connectionString
 
-  # React service: new interface. It forwards API calls to the Python service
-  # so the browser uses one site and the session cookie keeps working.
+  # React static site: new interface. Rewrite rules forward API and CAPTCHA
+  # calls to the Python service, so the browser uses one site and the session
+  # cookie keeps working. Change the address if the Python service URL changes.
   - type: web
     name: secure-register-frontend
-    runtime: node
-    plan: free
-    region: oregon
+    runtime: static
     rootDir: frontend-react
     buildCommand: npm ci && npm run build
-    startCommand: node server.js
-    healthCheckPath: /health
+    staticPublishPath: dist
     envVars:
       - key: NODE_VERSION
         value: "22.14.0"
-      # Address of the Python service above. Change it if you renamed the
-      # Python service, or copy the URL from the Render dashboard.
-      - key: BACKEND_URL
-        value: https://secure-register-b5gy.onrender.com
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://secure-register-b5gy.onrender.com/api/*
+      - type: rewrite
+        source: /captcha/*
+        destination: https://secure-register-b5gy.onrender.com/captcha/*
+      # React Router pages such as /register and /account use index.html.
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: Permissions-Policy
+        value: "camera=(), microphone=(), geolocation=()"
+      - path: /assets/*
+        name: Cache-Control
+        value: "public, max-age=31536000, immutable"

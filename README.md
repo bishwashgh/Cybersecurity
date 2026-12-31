@@ -65,11 +65,11 @@ messages have one clear style.
 │       ├── account.html
 │       ├── change_password.html
 │       └── error.html
-├── frontend-react/          # React frontend service (Node), the main site
+├── frontend-react/          # React static site, the main site
 │   ├── index.html           # Vite page shell
 │   ├── package.json         # React, React Router and Vite
 │   ├── vite.config.js       # Local dev proxy to the Flask service
-│   ├── server.js            # Serves dist/ and forwards /api/* and /captcha/*
+│   ├── server.js            # Optional local preview server (not used on Render)
 │   └── src/
 │       ├── main.jsx         # Starts React and the router
 │       ├── App.jsx          # Routes for the six pages
@@ -164,7 +164,9 @@ npm run build
 PORT=3001 BACKEND_URL=http://127.0.0.1:5000 node server.js
 ```
 
-Then open <http://127.0.0.1:3001/>. The Flask pages at
+Then open <http://127.0.0.1:3001/>. `server.js` is only for local preview.
+On Render the frontend is a static site, and Render rewrite rules forward
+API calls to the Python service. The Flask pages at
 <http://127.0.0.1:5000/app/> still work for comparison.
 
 For a non-default configuration, set these environment variables:
@@ -208,7 +210,7 @@ This project has a Render Blueprint file, `render.yaml`. The blueprint creates
 | --- | --- | --- |
 | `secure-register-db` | PostgreSQL database | Stores users, CAPTCHAs, lockout counts and password history. |
 | `secure-register` | Python web service | JSON API at `/api/*`, CAPTCHA images at `/captcha/*`, `/health` and the old server-rendered pages. |
-| `secure-register-frontend` | Node web service | React site. Serves the built React files and forwards `/api/*` and `/captcha/*` to the Python service. |
+| `secure-register-frontend` | Static site | React site. Serves the built files from the CDN and rewrites `/api/*` and `/captcha/*` to the Python service. |
 
 1. Push this folder to a GitHub repository.
 2. In Render, choose **New > Blueprint** and pick the repository.
@@ -219,31 +221,34 @@ This project has a Render Blueprint file, `render.yaml`. The blueprint creates
    to use the site. The Python service URL (`https://secure-register-b5gy.onrender.com`)
    is the backend.
 
-The frontend service has these settings in `render.yaml`:
+The frontend static site has these settings in `render.yaml`:
 
 | Setting | Value | Purpose |
 | --- | --- | --- |
-| `rootDir` | `frontend-react` | Folder with the React app and its Node server. |
+| `runtime` | `static` | Render serves the built files from the CDN. No server process runs, so the site does not sleep. |
+| `rootDir` | `frontend-react` | Folder with the React app. |
 | `buildCommand` | `npm ci && npm run build` | Installs packages and builds the React files into `dist/`. |
-| `startCommand` | `node server.js` | Serves `dist/` and forwards API calls. |
-| `BACKEND_URL` | `https://secure-register-b5gy.onrender.com` | Address of the Python service. Change it if you renamed the Python service. |
+| `staticPublishPath` | `dist` | Folder that Render publishes. |
+| `routes` | Rewrites to the Python service | Forwards `/api/*` and `/captcha/*` to `https://secure-register-b5gy.onrender.com`, and sends other paths to `/index.html` for React Router. |
+| `headers` | CSP and safety headers | Adds the same browser security headers as the Python service. |
 
-The React service answers `GET /health` with `200` for Render. The Python
-service answers `GET /health` with a database check.
+The Python service answers `GET /health` with a database check.
 
-The browser talks only to the frontend service. The Node server forwards
-`/api/*` and `/captcha/*` to `BACKEND_URL`, so the session cookie and CSRF
-token work on one site. Without this proxy the browser would treat the two
-`onrender.com` subdomains as different sites and block the cookie.
+The browser talks only to the frontend site. Render rewrites `/api/*` and
+`/captcha/*` to the Python service, so the session cookie and CSRF token work
+on one site. Without these rewrites the browser would treat the two
+`onrender.com` subdomains as different sites and block the cookie. Change the
+two rewrite addresses in `render.yaml` if the Python service URL changes.
 
 The Python web service uses Gunicorn with one worker and four threads and
-loads `wsgi:app` from `wsgi.py`. The React service uses the Node runtime
-version in `render.yaml` (`NODE_VERSION`, 22.14.0).
+loads `wsgi:app` from `wsgi.py`. The static site build uses the Node version
+in `render.yaml` (`NODE_VERSION`, 22.14.0).
 
 If the site shows an error:
 
-1. Open the frontend `/health` (`https://secure-register-frontend.onrender.com/health`).
-   `200` with `"status": "ok"` means the React service is running.
+1. Open the frontend site (`https://secure-register-frontend.onrender.com/`).
+   If the page loads, the static site is fine. Static sites do not need a
+   health check and do not sleep.
 2. Open the Python `/health` (`https://secure-register-b5gy.onrender.com/health`).
    `200` means the Python service and database are fine. `503` with
    `"database": "down"` means the service cannot reach PostgreSQL. Open the
@@ -251,8 +256,10 @@ If the site shows an error:
    and check that the database service still exists. A free Render PostgreSQL
    database is deleted after its expiry date.
 3. If a form says "The server is not available", the frontend cannot reach
-   the Python service. Check the `BACKEND_URL` value on the frontend service:
-   it must be the URL of the Python service, with `https://` and no path.
+   the Python service. Check the rewrite destinations in the static site
+   **Redirects/Rewrites** settings. They must start with the Python service
+   URL, such as `https://secure-register-b5gy.onrender.com`, and keep the
+   `/api/*` and `/captcha/*` paths.
 4. If a page shows a blank screen, open the browser console. Check that the
    build command finished and that Render shows the `npm run build` output in
    the **Logs**.
@@ -269,36 +276,28 @@ Check the current Render plans and prices.
 The `runtime.txt` file sets Python 3.13.7. If Render does not offer that
 version, change the value in `render.yaml` to a version that Render lists.
 
-### Keep the free web services awake
+### Keep the Python web service awake
 
-A free Render web service sleeps after 15 minutes with no visits. Both web
-services have a public health check at `GET /health`. The checks need no
-login and no CSRF token, and they set no cookie.
+A static site does not sleep. Only the free Python web service sleeps, after
+15 minutes with no visits. It has a public health check at `GET /health`.
+The check needs no login and no CSRF token, and it sets no cookie.
 
 | Service | Health URL | Reply |
 | --- | --- | --- |
-| `secure-register-frontend` | `https://secure-register-frontend.onrender.com/health` | `200` with `{"status": "ok", "service": "frontend"}` |
 | `secure-register` | `https://secure-register-b5gy.onrender.com/health` | Runs `SELECT 1` on the database. Returns `200` with `{"status": "ok", "database": "ok"}`, or `503` when the database is down. |
-
-A call to the frontend `/health` also sends a background request to the
-Python `/health`. So one UptimeRobot monitor on the frontend wakes both
-services.
 
 To stop the sleep, make a free monitor at UptimeRobot:
 
 1. Create an account at <https://uptimerobot.com>.
 2. Click **Add New Monitor**.
 3. Set **Monitor Type** to `HTTP(s)`.
-4. Set **Friendly Name** to `secure-register-frontend`.
-5. Set **URL** to `https://secure-register-frontend.onrender.com/health`.
-   Use your own frontend URL if the name is different.
+4. Set **Friendly Name** to `secure-register`.
+5. Set **URL** to `https://secure-register-b5gy.onrender.com/health`.
+   Use your own Python service URL if the name is different.
 6. Set **Monitoring Interval** to 5 minutes, then click **Create Monitor**.
-7. Optional: add a second monitor of type `HTTP(s)` for
-   `https://secure-register-b5gy.onrender.com/health`. It shows when the Python
-   service or the database is down.
 
-Render sleeps after 15 minutes, so a visit every 5 minutes keeps the services
-awake. UptimeRobot must stay active for this to work. A free Render
+Render sleeps after 15 minutes, so a visit every 5 minutes keeps the Python
+service awake. UptimeRobot must stay active for this to work. A free Render
 PostgreSQL database still has its own expiry date.
 
 ## What Step 1 does
