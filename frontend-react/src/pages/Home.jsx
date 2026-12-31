@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { useAuth } from "../lib/auth.jsx";
 import { useTitle } from "../lib/useTitle.js";
 
 const NOTES = [
@@ -26,6 +27,7 @@ const NOTES = [
 
 export default function Home() {
     useTitle("AegisID | Security overview");
+    const { user, loading } = useAuth();
     return (
         <>
             <section className="home-hero" aria-labelledby="home-title">
@@ -35,10 +37,18 @@ export default function Home() {
                     A small working prototype for secure sign-up, sign-in and shopping.
                     Every rule on this site runs on the server, not only in the browser.
                 </p>
-                <div className="home-actions">
-                    <Link className="button button-primary" to="/register">Create an account</Link>
-                    <Link className="button button-quiet" to="/login">Sign in</Link>
-                </div>
+                {!loading && (
+                    <div className="home-actions">
+                        {user ? (
+                            <Link className="button button-primary" to="/profile">Go to your profile</Link>
+                        ) : (
+                            <>
+                                <Link className="button button-primary" to="/register">Create an account</Link>
+                                <Link className="button button-quiet" to="/login">Sign in</Link>
+                            </>
+                        )}
+                    </div>
+                )}
             </section>
 
             <section className="home-notes" aria-label="What this project includes">
