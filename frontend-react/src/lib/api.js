@@ -1,15 +1,25 @@
-// Small helper for JSON calls to the API through the frontend proxy.
-// It keeps the CSRF token, retries once if the session token rotates, and
-// never puts the token in the page URL.
+// Small helper for JSON calls to the API. VITE_API_URL sets the Python API
+// address at build time. When it is empty, calls use the same site as the
+// page (local proxy). It keeps the CSRF token, retries once if the session
+// token rotates, and never puts the token in the page URL.
+
+const API_BASE = (import.meta.env.VITE_API_URL || "").trim().replace(/\/+$/, "");
 
 let csrfToken = null;
+
+export function apiUrl(path) {
+    if (/^https?:\/\//i.test(path)) {
+        return path;
+    }
+    return API_BASE + path;
+}
 
 async function getCsrf(force) {
     if (!csrfToken || force) {
         let response;
         try {
-            response = await fetch("/api/csrf", {
-                credentials: "same-origin",
+            response = await fetch(apiUrl("/api/csrf"), {
+                credentials: "include",
                 headers: { Accept: "application/json" },
             });
         } catch {
@@ -39,7 +49,7 @@ async function request(method, path, body, retried) {
     const headers = { Accept: "application/json" };
     const options = {
         method,
-        credentials: "same-origin",
+        credentials: "include",
         headers,
     };
 
@@ -65,7 +75,7 @@ async function request(method, path, body, retried) {
 
     let response;
     try {
-        response = await fetch(path, options);
+        response = await fetch(apiUrl(path), options);
     } catch {
         return {
             ok: false,

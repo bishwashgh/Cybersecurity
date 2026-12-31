@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { api } from "../lib/api.js";
+import { api, apiUrl } from "../lib/api.js";
 
 const KINDS = [
     { kind: "text", label: "Text code" },
@@ -131,7 +131,7 @@ const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
                         className="captcha-image"
                         alt={isText ? "Text CAPTCHA image" : "Four shapes in cells A to D"}
                         draggable="false"
-                        src={data.imageUrl}
+                        src={apiUrl(data.imageUrl)}
                     />
                 )}
             </div>
@@ -164,13 +164,13 @@ const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
                                 className="swipe-background"
                                 alt="Swipe puzzle picture with a hole"
                                 draggable="false"
-                                src={data.imageUrl}
+                                src={apiUrl(data.imageUrl)}
                             />
                             <img
                                 className="swipe-piece"
                                 alt=""
                                 draggable="false"
-                                src={data.pieceUrl}
+                                src={apiUrl(data.pieceUrl)}
                                 style={{
                                     width: Number(data.pieceSize) || 56,
                                     height: Number(data.pieceSize) || 56,

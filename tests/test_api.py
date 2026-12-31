@@ -75,6 +75,38 @@ def test_config_is_public_and_lists_captcha_kinds_and_swipe_sizes(client):
     assert "password" in data["commonPasswords"]
 
 
+def test_api_cors_allows_the_frontend_origin_only(client, app):
+    app.config.update(FRONTEND_ORIGIN="https://frontend.example")
+
+    allowed = client.get(
+        "/api/csrf", headers={"Origin": "https://frontend.example"}
+    )
+    assert allowed.headers["Access-Control-Allow-Origin"] == "https://frontend.example"
+    assert allowed.headers["Access-Control-Allow-Credentials"] == "true"
+    assert "Origin" in allowed.headers.get("Vary", "")
+
+    other = client.get("/api/csrf", headers={"Origin": "https://evil.example"})
+    assert "Access-Control-Allow-Origin" not in other.headers
+    assert "Origin" in other.headers.get("Vary", "")
+
+    plain = client.get("/api/csrf")
+    assert "Access-Control-Allow-Origin" not in plain.headers
+
+    preflight = client.options(
+        "/api/captcha/new",
+        headers={
+            "Origin": "https://frontend.example",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-csrf-token",
+        },
+    )
+    assert preflight.status_code == 204
+    assert preflight.headers["Access-Control-Allow-Origin"] == "https://frontend.example"
+    assert preflight.headers["Access-Control-Allow-Credentials"] == "true"
+    assert "POST" in preflight.headers["Access-Control-Allow-Methods"]
+    assert "X-CSRF-Token" in preflight.headers["Access-Control-Allow-Headers"]
+
+
 def test_csrf_endpoint_sets_a_session_cookie_and_token(client):
     response = client.get("/api/csrf")
 

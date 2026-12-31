@@ -165,8 +165,8 @@ PORT=3001 BACKEND_URL=http://127.0.0.1:5000 node server.js
 ```
 
 Then open <http://127.0.0.1:3001/>. `server.js` is only for local preview.
-On Render the frontend is a static site, and Render rewrite rules forward
-API calls to the Python service. The Flask pages at
+On Render the frontend is a static site. It calls the Python API at
+`VITE_API_URL`. The Flask pages at
 <http://127.0.0.1:5000/app/> still work for comparison.
 
 For a non-default configuration, set these environment variables:
@@ -210,7 +210,7 @@ This project has a Render Blueprint file, `render.yaml`. The blueprint creates
 | --- | --- | --- |
 | `secure-register-db` | PostgreSQL database | Stores users, CAPTCHAs, lockout counts and password history. |
 | `secure-register` | Python web service | JSON API at `/api/*`, CAPTCHA images at `/captcha/*`, `/health` and the old server-rendered pages. |
-| `secure-register-frontend` | Static site | React site. Serves the built files from the CDN and rewrites `/api/*` and `/captcha/*` to the Python service. |
+| `secure-register-frontend` | Static site | React site. Serves the built files from the CDN and calls the Python API at `VITE_API_URL`. |
 
 1. Push this folder to a GitHub repository.
 2. In Render, choose **New > Blueprint** and pick the repository.
@@ -229,16 +229,20 @@ The frontend static site has these settings in `render.yaml`:
 | `rootDir` | `frontend-react` | Folder with the React app. |
 | `buildCommand` | `npm ci && npm run build` | Installs packages and builds the React files into `dist/`. |
 | `staticPublishPath` | `dist` | Folder that Render publishes. |
-| `routes` | Rewrites to the Python service | Forwards `/api/*` and `/captcha/*` to `https://secure-register-2rfv.onrender.com`, and sends other paths to `/index.html` for React Router. |
-| `headers` | CSP and safety headers | Adds the same browser security headers as the Python service. |
+| `VITE_API_URL` | `https://secure-register-2rfv.onrender.com` | Python API address. Vite puts this value into the built files. Change it if the Python service URL changes. |
+| `routes` | `/*` to `/index.html` | Sends React Router paths such as `/register` and `/account` to the React app. |
+| `headers` | CSP and safety headers | Adds browser security headers. The CSP allows API calls and CAPTCHA images from `https://*.onrender.com`. |
 
-The Python service answers `GET /health` with a database check.
+The Python service answers `GET /health` with a database check. It also has
+`FRONTEND_ORIGIN` set to `https://secure-register-frontend.onrender.com`.
 
-The browser talks only to the frontend site. Render rewrites `/api/*` and
-`/captcha/*` to the Python service, so the session cookie and CSRF token work
-on one site. Without these rewrites the browser would treat the two
-`onrender.com` subdomains as different sites and block the cookie. Change the
-two rewrite addresses in `render.yaml` if the Python service URL changes.
+A static site has no server to proxy API calls. The browser calls the Python
+API directly at `VITE_API_URL`, so the call is cross-origin. The Python
+service allows CORS from `FRONTEND_ORIGIN` only, and it sends the session
+cookie with `SameSite=None` and `Secure` so the browser accepts it over
+HTTPS. POST calls still need the `X-CSRF-Token` header. Change `VITE_API_URL`
+on the frontend and `FRONTEND_ORIGIN` on the Python service when either URL
+changes.
 
 The Python web service uses Gunicorn with one worker and four threads and
 loads `wsgi:app` from `wsgi.py`. The static site build uses the Node version
@@ -256,10 +260,13 @@ If the site shows an error:
    and check that the database service still exists. A free Render PostgreSQL
    database is deleted after its expiry date.
 3. If a form says "The server is not available", the frontend cannot reach
-   the Python service. Check the rewrite destinations in the static site
-   **Redirects/Rewrites** settings. They must start with the Python service
-   URL, such as `https://secure-register-2rfv.onrender.com`, and keep the
-   `/api/*` and `/captcha/*` paths.
+   the Python service. Check that `VITE_API_URL` on the static site is the
+   Python service URL, such as `https://secure-register-2rfv.onrender.com`,
+   with `https://` and no path. Then check that `FRONTEND_ORIGIN` on the
+   Python service is the exact frontend URL, such as
+   `https://secure-register-frontend.onrender.com`. Change `VITE_API_URL`
+   requires a new static site deploy, because Vite writes it into the built
+   files.
 4. If a page shows a blank screen, open the browser console. Check that the
    build command finished and that Render shows the `npm run build` output in
    the **Logs**.

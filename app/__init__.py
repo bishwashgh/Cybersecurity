@@ -24,6 +24,11 @@ def create_app(test_config=None):
 
     app = Flask(__name__, instance_relative_config=True)
 
+    # The React static site is on another origin. Set FRONTEND_ORIGIN to its
+    # address to allow CORS from that site only. Cross-origin cookies need
+    # SameSite=None, and browsers accept them only over HTTPS.
+    frontend_origin = os.environ.get("FRONTEND_ORIGIN", "").strip().rstrip("/")
+
     app.config.from_mapping(
         # A random key per process is fine for local work. Production must set
         # SECRET_KEY in the environment so sessions survive a restart.
@@ -39,9 +44,12 @@ def create_app(test_config=None):
         # HTTPS so the browser sends it only on encrypted connections.
         SESSION_COOKIE_NAME="secure_register_session",
         SESSION_COOKIE_HTTPONLY=True,
-        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SAMESITE="None" if frontend_origin else "Lax",
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
         SESSION_COOKIE_PATH="/",
+        # Allowed browser origin for the JSON API. Empty means same-origin
+        # only (local proxy and the old server-rendered pages).
+        FRONTEND_ORIGIN=frontend_origin,
         PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
         # Five failed sign-ins lock that username for 15 minutes.
         LOGIN_MAX_FAILED_ATTEMPTS=5,

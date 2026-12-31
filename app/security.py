@@ -47,6 +47,49 @@ def csrf_is_valid(candidate):
     return hmac.compare_digest(saved.encode("utf-8"), candidate.encode("utf-8"))
 
 
+def _allowed_origins():
+    """Return the browser origins allowed to call the JSON API."""
+
+    raw = current_app.config.get("FRONTEND_ORIGIN", "")
+    if not isinstance(raw, str):
+        return []
+    return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+
+
+def _cors_headers_for_request():
+    """Return CORS headers when the request comes from an allowed origin."""
+
+    origin = request.headers.get("Origin")
+    if not origin or origin.rstrip("/") not in _allowed_origins():
+        return None
+    return origin
+
+
+def add_cors_headers(response):
+    """Allow the frontend origin to call the JSON API with credentials.
+
+    Only the exact configured origin gets the headers. Cookies and the CSRF
+    token still decide who is signed in and which POST calls are valid.
+    """
+
+    origin = request.headers.get("Origin")
+    if request.path.startswith("/api/"):
+        vary = response.headers.get("Vary", "")
+        parts = [part.strip() for part in vary.split(",") if part.strip()]
+        if "Origin" not in parts:
+            parts.append("Origin")
+        response.headers["Vary"] = ", ".join(parts)
+
+    allowed = _cors_headers_for_request()
+    if allowed is None:
+        return response
+
+    headers = response.headers
+    headers["Access-Control-Allow-Origin"] = allowed
+    headers["Access-Control-Allow-Credentials"] = "true"
+    return response
+
+
 def add_security_headers(response):
     """Add browser security headers to every response."""
 
@@ -72,7 +115,28 @@ def add_security_headers(response):
     return response
 
 
+def handle_cors_preflight():
+    """Answer API CORS preflight requests for POST calls with a CSRF header."""
+
+    if request.method != "OPTIONS" or not request.path.startswith("/api/"):
+        return None
+
+    response = current_app.make_response(("", 204))
+    allowed = _cors_headers_for_request()
+    if allowed is not None:
+        response.headers["Access-Control-Allow-Origin"] = allowed
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = (
+            "Accept, Content-Type, X-CSRF-Token"
+        )
+        response.headers["Access-Control-Max-Age"] = "600"
+    return response
+
+
 def init_app(app):
     """Make every response use the security headers above."""
 
+    app.before_request(handle_cors_preflight)
     app.after_request(add_security_headers)
+    app.after_request(add_cors_headers)

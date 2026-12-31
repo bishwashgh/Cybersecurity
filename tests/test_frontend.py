@@ -113,10 +113,13 @@ def test_render_blueprint_has_database_python_and_react_services():
     assert "runtime: static" in text
     assert "rootDir: frontend-react" in text
     assert "staticPublishPath: dist" in text
-    assert "source: /api/*" in text
-    assert "source: /captcha/*" in text
-    assert "https://secure-register-2rfv.onrender.com/api/*" in text
-    assert "https://secure-register-2rfv.onrender.com/captcha/*" in text
+    assert "key: VITE_API_URL" in text
+    assert "https://secure-register-2rfv.onrender.com" in text
+    assert "key: FRONTEND_ORIGIN" in text
+    assert "https://secure-register-frontend.onrender.com" in text
+    assert "connect-src 'self' https://*.onrender.com" in text
+    assert "source: /api/*" not in text
+    assert "source: /captcha/*" not in text
     assert "destination: /index.html" in text
     assert "startCommand: node server.js" not in text
 
@@ -161,6 +164,17 @@ def test_react_register_page_has_all_three_captcha_modes():
     assert '"image"' in captcha
     assert '"swipe"' in captcha
     assert '"/api/captcha/new"' in captcha
+    assert "apiUrl" in captcha
     assert '"/api/register"' in register
     assert "PasswordStrength" in register
     assert "Captcha" in register
+
+
+def test_react_frontend_reads_api_address_from_env():
+    api_file = (REACT_DIR / "src" / "lib" / "api.js").read_text(encoding="utf-8")
+    strength = (REACT_DIR / "src" / "lib" / "passwordStrength.js").read_text(
+        encoding="utf-8"
+    )
+    assert "import.meta.env.VITE_API_URL" in api_file
+    assert 'credentials: "include"' in api_file
+    assert "apiUrl(\"/api/config\")" in strength

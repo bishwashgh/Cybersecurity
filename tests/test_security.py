@@ -5,6 +5,7 @@ import urllib.parse
 from app import create_app
 from app.db import get_db
 from conftest import (
+    TEST_DATABASE_URL,
     TEST_SECRET_KEY,
     create_account,
     fetch_csrf,
@@ -65,6 +66,32 @@ def test_session_cookie_and_hsts_add_secure_flag_in_https_mode(app):
     assert "HttpOnly" in flags
     assert "SameSite=Lax" in header
     assert response.headers["Strict-Transport-Security"] == "max-age=31536000"
+
+
+def test_frontend_origin_uses_cross_site_cookie_and_cors(monkeypatch):
+    monkeypatch.setenv("FRONTEND_ORIGIN", "https://frontend.example/")
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "1")
+
+    fresh = create_app(
+        {
+            "TESTING": True,
+            "SECRET_KEY": TEST_SECRET_KEY,
+            "DATABASE_URL": TEST_DATABASE_URL,
+        }
+    )
+    assert fresh.config["FRONTEND_ORIGIN"] == "https://frontend.example"
+    assert fresh.config["SESSION_COOKIE_SAMESITE"] == "None"
+    assert fresh.config["SESSION_COOKIE_SECURE"] is True
+
+    response = fresh.test_client().get(
+        "/api/csrf", headers={"Origin": "https://frontend.example"}
+    )
+    header, flags = cookie_flags(response)
+    assert "Secure" in flags
+    assert "HttpOnly" in flags
+    assert "SameSite=None" in header
+    assert response.headers["Access-Control-Allow-Origin"] == "https://frontend.example"
+    assert response.headers["Access-Control-Allow-Credentials"] == "true"
 
 
 def test_oversized_form_body_is_rejected(client):

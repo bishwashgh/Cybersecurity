@@ -4,6 +4,7 @@
 // this file in the browser cannot make a weak password valid.
 
 import { useEffect, useState } from "react";
+import { apiUrl } from "./api.js";
 
 const LEET = { "@": "a", "4": "a", "0": "o", "1": "i", "3": "e", "$": "s", "5": "s", "7": "t" };
 const NAMES = { weak: "Weak", medium: "Medium", strong: "Strong" };
@@ -12,8 +13,8 @@ let configPromise = null;
 
 export function loadCommonPasswords() {
     if (!configPromise) {
-        configPromise = fetch("/api/config", {
-            credentials: "same-origin",
+        configPromise = fetch(apiUrl("/api/config"), {
+            credentials: "include",
             headers: { Accept: "application/json" },
         })
             .then((response) => (response.ok ? response.json() : {}))

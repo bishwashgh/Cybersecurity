@@ -42,15 +42,18 @@ services:
         generateValue: true
       - key: SESSION_COOKIE_SECURE
         value: "1"
+      # Browser origin of the React static site. The API allows CORS from
+      # this origin only and uses SameSite=None cookies for it.
+      - key: FRONTEND_ORIGIN
+        value: https://secure-register-frontend.onrender.com
       # Render fills DATABASE_URL from the database above.
       - key: DATABASE_URL
         fromDatabase:
           name: secure-register-db
           property: connectionString
 
-  # React static site: new interface. Rewrite rules forward API and CAPTCHA
-  # calls to the Python service, so the browser uses one site and the session
-  # cookie keeps working. Change the address if the Python service URL changes.
+  # React static site: new interface. The browser calls the Python API at
+  # VITE_API_URL, so set that variable if the Python service URL changes.
   - type: web
     name: secure-register-frontend
     runtime: static
@@ -60,13 +63,10 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22.14.0"
+      # Python API address. Vite puts this value into the built files.
+      - key: VITE_API_URL
+        value: https://secure-register-2rfv.onrender.com
     routes:
-      - type: rewrite
-        source: /api/*
-        destination: https://secure-register-2rfv.onrender.com/api/*
-      - type: rewrite
-        source: /captcha/*
-        destination: https://secure-register-2rfv.onrender.com/captcha/*
       # React Router pages such as /register and /account use index.html.
       - type: rewrite
         source: /*
@@ -74,7 +74,7 @@ services:
     headers:
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+        value: "default-src 'self'; img-src 'self' https://*.onrender.com; connect-src 'self' https://*.onrender.com; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
       - path: /*
         name: X-Content-Type-Options
         value: nosniff
