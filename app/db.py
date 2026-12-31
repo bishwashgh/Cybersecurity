@@ -16,6 +16,11 @@ SCHEMA = (
         username_normalized TEXT        NOT NULL UNIQUE,
         password_hash       TEXT        NOT NULL,
         session_version     INTEGER     NOT NULL DEFAULT 0,
+        mfa_enabled         BOOLEAN     NOT NULL DEFAULT FALSE,
+        mfa_secret          TEXT,
+        mfa_pending_secret  TEXT,
+        mfa_pending_expires DOUBLE PRECISION,
+        mfa_last_step       BIGINT,
         created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
     )
     """,
@@ -62,6 +67,109 @@ SCHEMA = (
     """
     CREATE INDEX IF NOT EXISTS idx_captchas_expires_at ON captchas (expires_at)
     """,
+    # Two-factor sign-in. After a right password, a short challenge waits for
+    # the 6-digit authenticator code. Only a keyed hash of the challenge token
+    # is stored, as with CAPTCHA tokens.
+    """
+    CREATE TABLE IF NOT EXISTS mfa_challenges (
+        token_hash      TEXT             PRIMARY KEY,
+        user_id         INTEGER          NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        failed_attempts INTEGER          NOT NULL DEFAULT 0,
+        expires_at      DOUBLE PRECISION NOT NULL
+    )
+    """,
+    # Products for the small online store. Prices are whole cents, so money
+    # never uses floating point. Stock can never go below zero.
+    """
+    CREATE TABLE IF NOT EXISTS products (
+        id          INTEGER     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        name        TEXT        NOT NULL UNIQUE,
+        description TEXT        NOT NULL,
+        price_cents INTEGER     NOT NULL CHECK (price_cents > 0),
+        stock       INTEGER     NOT NULL DEFAULT 0 CHECK (stock >= 0),
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    # Each cart row belongs to one user. The unique pair stops duplicate rows
+    # for the same product.
+    """
+    CREATE TABLE IF NOT EXISTS cart_items (
+        id         INTEGER     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        user_id    INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        product_id INTEGER     NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        quantity   INTEGER     NOT NULL CHECK (quantity >= 1 AND quantity <= 20),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (user_id, product_id)
+    )
+    """,
+    # An order keeps the name and price of each item at the time of purchase.
+    # The total comes from the server, never from the browser.
+    """
+    CREATE TABLE IF NOT EXISTS orders (
+        id           INTEGER     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        user_id      INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        total_cents  INTEGER     NOT NULL CHECK (total_cents > 0),
+        full_name    TEXT        NOT NULL,
+        address_line TEXT        NOT NULL,
+        city         TEXT        NOT NULL,
+        postal_code  TEXT        NOT NULL,
+        country      TEXT        NOT NULL,
+        status       TEXT        NOT NULL DEFAULT 'placed',
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS order_items (
+        id               INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        order_id         INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        product_id       INTEGER REFERENCES products(id) ON DELETE SET NULL,
+        product_name     TEXT    NOT NULL,
+        unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents > 0),
+        quantity         INTEGER NOT NULL CHECK (quantity >= 1)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders (user_id, id DESC)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items (order_id)
+    """,
+    # Accounting: a short record of security events. Passwords, codes and
+    # TOTP secrets are never written here.
+    """
+    CREATE TABLE IF NOT EXISTS security_events (
+        id         INTEGER     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        user_id    INTEGER     REFERENCES users(id) ON DELETE SET NULL,
+        username   TEXT        NOT NULL DEFAULT '',
+        event      TEXT        NOT NULL,
+        detail     TEXT        NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_security_events_user_id
+        ON security_events (user_id, id DESC)
+    """,
+    # Simple fixed-window counters for rate limits, keyed by an internal name
+    # such as "cart:12".
+    """
+    CREATE TABLE IF NOT EXISTS request_limits (
+        key          TEXT             PRIMARY KEY,
+        window_start DOUBLE PRECISION NOT NULL,
+        count        INTEGER          NOT NULL
+    )
+    """,
+    # Small product list for the store demo. Static starter data.
+    """
+    INSERT INTO products (name, description, price_cents, stock) VALUES
+        ('AegisID Security Key', 'A USB key that adds a second proof when a site supports security keys.', 4900, 25),
+        ('Hardware Security Token', 'A small token that shows a new one-time code for two-factor sign-in.', 5900, 12),
+        ('Encrypted USB Drive 32GB', 'A 32 GB USB drive with built-in AES-256 encryption.', 3499, 18),
+        ('Privacy Screen Filter', 'A film that narrows the screen view for laptop users.', 1999, 40),
+        ('RFID Blocking Wallet', 'A slim wallet with a layer that shields contactless cards.', 2499, 30),
+        ('Webcam Cover (3 pack)', 'Three sliding covers for laptop cameras.', 899, 60)
+    ON CONFLICT (name) DO NOTHING
+    """,
 )
 
 
@@ -107,6 +215,25 @@ def init_db():
     # Session binding for CAPTCHA tokens.
     connection.execute(
         "ALTER TABLE captchas ADD COLUMN IF NOT EXISTS owner_hash TEXT"
+    )
+
+    # Accounts made before two-factor support have no MFA columns.
+    connection.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS "
+        "mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE"
+    )
+    connection.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret TEXT"
+    )
+    connection.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_pending_secret TEXT"
+    )
+    connection.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS "
+        "mfa_pending_expires DOUBLE PRECISION"
+    )
+    connection.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_last_step BIGINT"
     )
 
     # Accounts made before Step 7 have no session_version column. The fixed

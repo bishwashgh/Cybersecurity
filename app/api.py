@@ -6,13 +6,14 @@ exactly as it does for the server-rendered pages. POST routes need the CSRF
 token in the ``X-CSRF-Token`` header. The token comes from ``GET /api/csrf``.
 """
 
+import secrets
 import time
 from datetime import timezone
 
 import psycopg
 from flask import Blueprint, current_app, jsonify, request, session
 
-from . import db
+from . import db, mfa
 from .captcha import (
     CAPTCHA_KINDS,
     DEFAULT_KIND,
@@ -44,7 +45,9 @@ from .password_history import (
     replace_current_hash,
 )
 from .password_strength import COMMON_PASSWORDS, MAX_PASSWORD_LENGTH
+from .rate_limit import check_rate_limit
 from .security import csrf_is_valid, get_csrf_token
+from .security_events import log_event, recent_events
 from .validation import (
     USERNAME_PATTERN,
     validate_password_change,
@@ -93,8 +96,9 @@ def _current_user(db_connection):
         return None
 
     user = db_connection.execute(
-        "SELECT id, username, password_hash, created_at, session_version "
-        "FROM users WHERE id = %s",
+        "SELECT id, username, password_hash, created_at, session_version, "
+        "mfa_enabled, mfa_secret, mfa_pending_secret, mfa_pending_expires, "
+        "mfa_last_step FROM users WHERE id = %s",
         (user_id,),
     ).fetchone()
     if user is None:
@@ -107,13 +111,24 @@ def _current_user(db_connection):
     return user
 
 
-def _account_payload(user):
+def _account_payload(user, activity=None):
     return {
         "username": user["username"],
         "createdAt": user["created_at"].astimezone(timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         ),
+        "mfaEnabled": bool(user["mfa_enabled"]),
+        "recentActivity": activity or [],
     }
+
+
+def _too_many():
+    """Return the shared rate-limit reply with HTTP 429."""
+
+    response = jsonify(error="Too many requests. Wait a moment and try again.")
+    response.status_code = 429
+    response.headers["Retry-After"] = "60"
+    return response
 
 
 def _captcha_payload(token, row):
@@ -263,6 +278,12 @@ def register():
             (clean_username, normalized_username, password_hash),
         ).fetchone()
         remember_password(connection, row["id"], password_hash)
+        log_event(
+            connection,
+            "Account created",
+            user_id=row["id"],
+            username=clean_username,
+        )
         connection.commit()
     except psycopg.errors.UniqueViolation:
         connection.rollback()
@@ -325,8 +346,8 @@ def login():
         return response
 
     user = connection.execute(
-        "SELECT id, username, password_hash, session_version FROM users "
-        "WHERE username_normalized = %s",
+        "SELECT id, username, password_hash, session_version, mfa_enabled "
+        "FROM users WHERE username_normalized = %s",
         (username_key,),
     ).fetchone()
 
@@ -340,6 +361,18 @@ def login():
 
     if not password_ok:
         locked_for = record_failed_attempt(connection, username_key, now)
+        log_event(
+            connection,
+            "Failed sign-in",
+            user_id=user["id"] if user is not None else None,
+            username=clean_username,
+            detail=(
+                "Wrong password; account locked for "
+                f"{format_wait(locked_for)}"
+                if locked_for
+                else "Wrong password"
+            ),
+        )
         connection.commit()
         if locked_for:
             response = jsonify(
@@ -362,6 +395,39 @@ def login():
         )
         replace_current_hash(connection, user["id"], user["password_hash"], new_hash)
     clear_failed_attempts(connection, username_key)
+
+    # Step two for accounts with two-factor sign-in. The password was right,
+    # but no session starts until the authenticator code is also right.
+    if user["mfa_enabled"]:
+        challenge = secrets.token_urlsafe(32)
+        connection.execute(
+            "DELETE FROM mfa_challenges WHERE expires_at <= %s", (now,)
+        )
+        connection.execute(
+            "INSERT INTO mfa_challenges (token_hash, user_id, expires_at) "
+            "VALUES (%s, %s, %s)",
+            (
+                mfa.challenge_hash(challenge, _secret_key()),
+                user["id"],
+                now + mfa.CHALLENGE_TTL_SECONDS,
+            ),
+        )
+        connection.commit()
+        response = jsonify(
+            mfaRequired=True,
+            challenge=challenge,
+            message="Enter the 6-digit code from your authenticator app.",
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    log_event(
+        connection,
+        "Signed in",
+        user_id=user["id"],
+        username=user["username"],
+        detail="Password",
+    )
     connection.commit()
 
     session.clear()
@@ -372,12 +438,160 @@ def login():
     return jsonify(message="Signed in. Welcome back!", username=user["username"])
 
 
+@api_bp.post("/login/mfa")
+def login_mfa():
+    """Finish sign-in with the 6-digit code from an authenticator app."""
+
+    if not _csrf_ok():
+        return _csrf_error()
+
+    data = _body()
+    challenge = _text(data, "challenge")
+    code = _text(data, "code")
+    if (
+        not challenge
+        or len(challenge) > mfa.MAX_CHALLENGE_LENGTH
+        or mfa.normalize_code(code) is None
+    ):
+        return (
+            jsonify(
+                error=("Enter the 6-digit code from your authenticator app.")
+            ),
+            422,
+        )
+
+    connection = db.get_db()
+    now = time.time()
+    token_hash = mfa.challenge_hash(challenge, _secret_key())
+    row = connection.execute(
+        "SELECT c.user_id, c.failed_attempts, c.expires_at, "
+        "u.username, u.username_normalized, u.session_version, "
+        "u.mfa_enabled, u.mfa_secret, u.mfa_last_step "
+        "FROM mfa_challenges c JOIN users u ON u.id = c.user_id "
+        "WHERE c.token_hash = %s",
+        (token_hash,),
+    ).fetchone()
+
+    # Fail-safe default: no row, a used row or an expired row means no entry.
+    if row is None:
+        return (
+            jsonify(error="That sign-in attempt is no longer valid. Sign in again."),
+            401,
+        )
+    if row["expires_at"] <= now:
+        connection.execute(
+            "DELETE FROM mfa_challenges WHERE token_hash = %s", (token_hash,)
+        )
+        connection.commit()
+        return (
+            jsonify(error="That sign-in attempt expired. Sign in again."),
+            401,
+        )
+    if not row["mfa_enabled"]:
+        connection.execute(
+            "DELETE FROM mfa_challenges WHERE token_hash = %s", (token_hash,)
+        )
+        connection.commit()
+        return jsonify(error="Sign in again."), 401
+
+    if not check_rate_limit(
+        connection, f"mfa-login:{row['username_normalized']}", 15, 300, now
+    ):
+        return _too_many()
+
+    if row["failed_attempts"] >= 5:
+        connection.execute(
+            "DELETE FROM mfa_challenges WHERE token_hash = %s", (token_hash,)
+        )
+        log_event(
+            connection,
+            "Failed sign-in",
+            user_id=row["user_id"],
+            username=row["username"],
+            detail="Too many wrong authenticator codes",
+        )
+        connection.commit()
+        return jsonify(error="Too many wrong codes. Sign in again."), 429
+
+    secret = mfa.decrypt_secret(row["mfa_secret"], _secret_key())
+    step = (
+        mfa.verify_code(secret, code, now=now, last_step=row["mfa_last_step"])
+        if secret
+        else None
+    )
+    if step is None:
+        failed = row["failed_attempts"] + 1
+        if failed >= 5:
+            connection.execute(
+                "DELETE FROM mfa_challenges WHERE token_hash = %s",
+                (token_hash,),
+            )
+        else:
+            connection.execute(
+                "UPDATE mfa_challenges SET failed_attempts = %s "
+                "WHERE token_hash = %s",
+                (failed, token_hash),
+            )
+        log_event(
+            connection,
+            "Failed sign-in",
+            user_id=row["user_id"],
+            username=row["username"],
+            detail="Wrong authenticator code",
+        )
+        connection.commit()
+        if failed >= 5:
+            return jsonify(error="Too many wrong codes. Sign in again."), 429
+        return (
+            jsonify(
+                error=("That code is not correct. Check the code and try again.")
+            ),
+            422,
+        )
+
+    # The challenge is single use. Save the accepted time step so the same
+    # code cannot work again. Then start the session.
+    connection.execute(
+        "DELETE FROM mfa_challenges WHERE token_hash = %s", (token_hash,)
+    )
+    connection.execute(
+        "UPDATE users SET mfa_last_step = %s WHERE id = %s",
+        (step, row["user_id"]),
+    )
+    clear_failed_attempts(connection, row["username_normalized"])
+    log_event(
+        connection,
+        "Signed in",
+        user_id=row["user_id"],
+        username=row["username"],
+        detail="Password and authenticator code",
+    )
+    connection.commit()
+
+    session.clear()
+    session["user_id"] = row["user_id"]
+    session["username"] = row["username"]
+    session["session_version"] = row["session_version"]
+    session.permanent = True
+    return jsonify(message="Signed in. Welcome back!", username=row["username"])
+
+
 @api_bp.post("/logout")
 def logout():
     """End the session. POST plus CSRF stops another site logging the user out."""
 
     if not _csrf_ok():
         return _csrf_error()
+    connection = db.get_db()
+    user = _current_user(connection)
+    if user is not None:
+        log_event(
+            connection,
+            "Signed out",
+            user_id=user["id"],
+            username=user["username"],
+        )
+        connection.commit()
     session.clear()
     return jsonify(message="You have signed out.")
 
@@ -386,10 +600,13 @@ def logout():
 def account():
     """Return the signed-in user, or 401 when the session is not valid."""
 
-    user = _current_user(db.get_db())
+    connection = db.get_db()
+    user = _current_user(connection)
     if user is None:
         return jsonify(error="Sign in to see your account."), 401
-    return jsonify(_account_payload(user))
+    return jsonify(
+        _account_payload(user, recent_events(connection, user["id"]))
+    )
 
 
 @api_bp.post("/change-password")
@@ -441,9 +658,212 @@ def change_password():
         (new_hash, new_version, user["id"]),
     )
     record_password_change(connection, user["id"], user["password_hash"], new_hash)
+    log_event(
+        connection,
+        "Password changed",
+        user_id=user["id"],
+        username=user["username"],
+        detail="Other sessions signed out",
+    )
     connection.commit()
 
     session["session_version"] = new_version
     return jsonify(
         message="Password changed. Use your new password the next time you sign in."
     )
+
+
+@api_bp.post("/mfa/setup")
+def mfa_setup():
+    """Make a new authenticator secret and QR code for a signed-in user."""
+
+    connection = db.get_db()
+    user = _current_user(connection)
+    if user is None:
+        return (
+            jsonify(error="Sign in to set up two-factor sign-in."),
+            401,
+        )
+    if not _csrf_ok():
+        return _csrf_error()
+    if not check_rate_limit(connection, f"mfa-setup:{user['id']}", 10, 300):
+        return _too_many()
+    if user["mfa_enabled"]:
+        return (
+            jsonify(
+                error="Authenticator sign-in is already on for this account."
+            ),
+            409,
+        )
+
+    secret = mfa.generate_secret()
+    uri = mfa.provisioning_uri(secret, user["username"])
+    path, size = mfa.qr_path(uri)
+    now = time.time()
+    connection.execute(
+        "UPDATE users SET mfa_pending_secret = %s, mfa_pending_expires = %s "
+        "WHERE id = %s",
+        (
+            mfa.encrypt_secret(secret, _secret_key()),
+            now + mfa.SETUP_TTL_SECONDS,
+            user["id"],
+        ),
+    )
+    connection.commit()
+    response = jsonify(
+        secret=secret,
+        otpauthUri=uri,
+        qrPath=path,
+        qrSize=size,
+        expiresInSeconds=mfa.SETUP_TTL_SECONDS,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@api_bp.post("/mfa/enable")
+def mfa_enable():
+    """Turn on two-factor sign-in after the user proves the app works."""
+
+    connection = db.get_db()
+    user = _current_user(connection)
+    if user is None:
+        return (
+            jsonify(error="Sign in to set up two-factor sign-in."),
+            401,
+        )
+    if not _csrf_ok():
+        return _csrf_error()
+    if not check_rate_limit(connection, f"mfa-enable:{user['id']}", 10, 300):
+        return _too_many()
+    if user["mfa_enabled"]:
+        return (
+            jsonify(
+                error="Authenticator sign-in is already on for this account."
+            ),
+            409,
+        )
+
+    pending = user["mfa_pending_secret"]
+    expires = user["mfa_pending_expires"]
+    if not pending or expires is None or expires <= time.time():
+        return (
+            jsonify(
+                error="Your setup expired. Start the setup again to get a new code."
+            ),
+            422,
+        )
+
+    secret = mfa.decrypt_secret(pending, _secret_key())
+    step = (
+        mfa.verify_code(secret, _text(_body(), "code")) if secret else None
+    )
+    if step is None:
+        return (
+            jsonify(
+                error=(
+                    "That code is not correct. Check the time on your phone "
+                    "and try again."
+                )
+            ),
+            422,
+        )
+
+    connection.execute(
+        "UPDATE users SET mfa_enabled = TRUE, mfa_secret = %s, "
+        "mfa_last_step = %s, mfa_pending_secret = NULL, "
+        "mfa_pending_expires = NULL WHERE id = %s",
+        (
+            mfa.encrypt_secret(secret, _secret_key()),
+            step,
+            user["id"],
+        ),
+    )
+    log_event(
+        connection,
+        "Authenticator turned on",
+        user_id=user["id"],
+        username=user["username"],
+        detail="Google Authenticator compatible code",
+    )
+    connection.commit()
+    return jsonify(
+        message=(
+            "Two-factor sign-in is on. Use Google Authenticator the next "
+            "time you sign in."
+        )
+    )
+
+
+@api_bp.post("/mfa/disable")
+def mfa_disable():
+    """Turn off two-factor sign-in. The user must give the password and code."""
+
+    connection = db.get_db()
+    user = _current_user(connection)
+    if user is None:
+        return (
+            jsonify(error="Sign in to change two-factor sign-in."),
+            401,
+        )
+    if not _csrf_ok():
+        return _csrf_error()
+    if not check_rate_limit(connection, f"mfa-disable:{user['id']}", 10, 300):
+        return _too_many()
+    if not user["mfa_enabled"]:
+        return (
+            jsonify(
+                error="Authenticator sign-in is not on for this account."
+            ),
+            409,
+        )
+
+    data = _body()
+    password = _text(data, "password")
+    code = _text(data, "code")
+    if password == "" or mfa.normalize_code(code) is None:
+        return (
+            jsonify(error="Enter your password and the 6-digit code."),
+            422,
+        )
+
+    # One generic message for either wrong value, so the reply does not show
+    # which one was wrong.
+    password_ok = (
+        len(password) <= MAX_PASSWORD_LENGTH
+        and verify_password(user["password_hash"], password)
+    )
+    secret = mfa.decrypt_secret(user["mfa_secret"], _secret_key())
+    step = (
+        mfa.verify_code(secret, code, last_step=user["mfa_last_step"])
+        if password_ok and secret
+        else None
+    )
+    if not password_ok or step is None:
+        log_event(
+            connection,
+            "Failed authenticator change",
+            user_id=user["id"],
+            username=user["username"],
+            detail="Wrong password or code",
+        )
+        connection.commit()
+        return (
+            jsonify(error="Your password or code is not correct."),
+            422,
+        )
+
+    connection.execute(
+        "UPDATE users SET mfa_enabled = FALSE, mfa_secret = NULL, "
+        "mfa_last_step = NULL, mfa_pending_secret = NULL, "
+        "mfa_pending_expires = NULL WHERE id = %s",
+        (user["id"],),
+    )
+    log_event(
+        connection,
+        "Authenticator turned off",
+        user_id=user["id"],
+        username=user["username"],
+    )
+    connection.commit()
+    return jsonify(message="Two-factor sign-in is off.")

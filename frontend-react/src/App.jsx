@@ -6,6 +6,9 @@ import Registered from "./pages/Registered.jsx";
 import Login from "./pages/Login.jsx";
 import Account from "./pages/Account.jsx";
 import ChangePassword from "./pages/ChangePassword.jsx";
+import Store from "./pages/Store.jsx";
+import Cart from "./pages/Cart.jsx";
+import Orders from "./pages/Orders.jsx";
 
 export default function App() {
     return (
@@ -17,6 +20,9 @@ export default function App() {
                 <Route path="/login" element={<Login />} />
                 <Route path="/account" element={<Account />} />
                 <Route path="/change-password" element={<ChangePassword />} />
+                <Route path="/store" element={<Store />} />
+                <Route path="/cart" element={<Cart />} />
+                <Route path="/orders" element={<Orders />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
         </Routes>

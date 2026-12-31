@@ -147,6 +147,9 @@ def test_react_frontend_app_and_proxy_server_exist():
         "Login.jsx",
         "Account.jsx",
         "ChangePassword.jsx",
+        "Store.jsx",
+        "Cart.jsx",
+        "Orders.jsx",
     } <= pages
 
     server = (REACT_DIR / "server.js").read_text(encoding="utf-8")
@@ -168,6 +171,31 @@ def test_react_register_page_has_all_three_captcha_modes():
     assert '"/api/register"' in register
     assert "PasswordStrength" in register
     assert "Captcha" in register
+
+
+def test_react_has_mfa_and_store_pages_and_calls():
+    login = (REACT_DIR / "src" / "pages" / "Login.jsx").read_text(encoding="utf-8")
+    account = (REACT_DIR / "src" / "pages" / "Account.jsx").read_text(encoding="utf-8")
+    store = (REACT_DIR / "src" / "pages" / "Store.jsx").read_text(encoding="utf-8")
+    cart = (REACT_DIR / "src" / "pages" / "Cart.jsx").read_text(encoding="utf-8")
+    orders = (REACT_DIR / "src" / "pages" / "Orders.jsx").read_text(encoding="utf-8")
+    app_file = (REACT_DIR / "src" / "App.jsx").read_text(encoding="utf-8")
+
+    assert '"/api/login/mfa"' in login
+    assert "Google Authenticator" in login
+    assert '"/api/mfa/setup"' in account
+    assert '"/api/mfa/enable"' in account
+    assert '"/api/mfa/disable"' in account
+    assert "qrPath" in account
+    assert "recentActivity" in account
+    assert '"/api/store/products"' in store
+    assert '"/api/store/cart"' in store
+    assert '"/api/store/checkout"' in cart
+    assert '"/api/store/cart/remove"' in cart
+    assert '"/api/store/orders"' in orders
+    assert 'path="/store"' in app_file
+    assert 'path="/cart"' in app_file
+    assert 'path="/orders"' in app_file
 
 
 def test_react_frontend_reads_api_address_from_env():

@@ -282,8 +282,8 @@ def login_submit():
         return _locked_page(clean_username, seconds_left)
 
     user = db.execute(
-        "SELECT id, username, password_hash, session_version FROM users "
-        "WHERE username_normalized = %s",
+        "SELECT id, username, password_hash, session_version, mfa_enabled "
+        "FROM users WHERE username_normalized = %s",
         (username_key,),
     ).fetchone()
 
@@ -304,6 +304,17 @@ def login_submit():
         if locked_for:
             return _locked_page(clean_username, locked_for)
         return _login_error_page(INVALID_LOGIN_MESSAGE, clean_username)
+
+    # 4b. Two-factor accounts must finish sign-in on the main site, which
+    #     asks for the authenticator code. This old page must not start a
+    #     session with the password alone.
+    if user["mfa_enabled"]:
+        clear_failed_attempts(db, username_key)
+        db.commit()
+        return _login_error_page(
+            "This account uses an authenticator code. Sign in on the main site.",
+            clean_username,
+        )
 
     # 5. Correct password: upgrade an old hash when needed, clear the failed
     #    counter and start a fresh session. Clearing the old session stops an

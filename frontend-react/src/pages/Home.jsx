@@ -22,6 +22,11 @@ const FEATURES = [
         title: "No password reuse",
         text: "You can change your password, but the new one cannot match your current password or your last five.",
     },
+    {
+        icon: "phone",
+        title: "Google Authenticator",
+        text: "Turn on two-factor sign-in. After the password, the server also asks for a 6-digit time-based code from your app.",
+    },
 ];
 
 function FeatureIcon({ name }) {
@@ -52,6 +57,15 @@ function FeatureIcon({ name }) {
             </svg>
         );
     }
+    if (name === "phone") {
+        return (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
+                <path d="M10 18.5h4" />
+                <path d="M9.5 7h5v5h-5z" />
+            </svg>
+        );
+    }
     return (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="8" cy="15" r="4" />
@@ -72,15 +86,17 @@ export default function Home() {
                     <h1 id="home-title">Secure accounts start here.</h1>
                     <p className="lead">
                         Create an account with strong password rules, a human check and real password hashing.
-                        Sign in safely and change your password without reusing the last five.
+                        Add Google Authenticator, sign in safely and shop in a small secure store.
                     </p>
                     <div className="hero-actions">
                         <Link className="button button-primary" to="/register">Create account</Link>
                         <Link className="button button-secondary" to="/login">Sign in</Link>
+                        <Link className="button button-secondary" to="/store">Open store</Link>
                     </div>
                     <ul className="hero-points">
                         <li>Slow password hashing with a random salt</li>
                         <li>Three human checks, each used once</li>
+                        <li>Two-factor sign-in with Google Authenticator</li>
                         <li>Sign-in lock and a password reuse rule</li>
                     </ul>
                 </div>

@@ -9,6 +9,8 @@ export default function Login() {
     const navigate = useNavigate();
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
+    const [mfaChallenge, setMfaChallenge] = useState("");
+    const [code, setCode] = useState("");
     const [message, setMessage] = useState("");
     const [errors, setErrors] = useState({});
     const [busy, setBusy] = useState(false);
@@ -41,6 +43,15 @@ export default function Login() {
         try {
             const result = await api.post("/api/login", { username, password });
             if (result.ok) {
+                const data = result.data || {};
+                // An account with two-factor sign-in needs the code next.
+                if (data.mfaRequired && data.challenge) {
+                    setMfaChallenge(data.challenge);
+                    setPassword("");
+                    setCode("");
+                    setMessage("");
+                    return;
+                }
                 api.reset();
                 navigate("/account");
                 return;
@@ -57,6 +68,92 @@ export default function Login() {
         } finally {
             setBusy(false);
         }
+    }
+
+    async function onVerify(event) {
+        event.preventDefault();
+        setMessage("");
+        setBusy(true);
+        try {
+            const result = await api.post("/api/login/mfa", {
+                challenge: mfaChallenge,
+                code,
+            });
+            if (result.ok) {
+                api.reset();
+                navigate("/account");
+                return;
+            }
+            const errorText =
+                (result.data && result.data.error) ||
+                "Something went wrong. Try again in a moment.";
+            setMessage(errorText);
+            // An expired or used challenge needs a fresh password sign-in.
+            if (result.status === 401 || result.status === 429) {
+                setMfaChallenge("");
+                setCode("");
+            }
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    function startOver() {
+        setMfaChallenge("");
+        setCode("");
+        setMessage("");
+        setErrors({});
+    }
+
+    if (mfaChallenge) {
+        return (
+            <section className="auth-card" aria-labelledby="login-mfa-title">
+                <header className="card-head">
+                    <p className="eyebrow">Step 2 of 2</p>
+                    <h1 id="login-mfa-title">Two-factor code</h1>
+                    <p className="intro">
+                        Open Google Authenticator and enter the 6-digit code for AegisID.
+                    </p>
+                </header>
+
+                {message && <div className="alert alert-error" role="alert">{message}</div>}
+
+                <form onSubmit={onVerify} noValidate>
+                    <div className="field">
+                        <label htmlFor="mfa_code">6-digit code</label>
+                        <input
+                            type="text"
+                            id="mfa_code"
+                            name="code"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            maxLength="6"
+                            autoComplete="one-time-code"
+                            placeholder="123456"
+                            required
+                            value={code}
+                            onChange={(event) => setCode(event.target.value)}
+                        />
+                        <p className="help">
+                            The code changes every 30 seconds. Each code works once.
+                        </p>
+                    </div>
+
+                    <button type="submit" className="button button-primary button-full" disabled={busy}>
+                        {busy ? "Checking code..." : "Verify and sign in"}
+                    </button>
+                </form>
+
+                <button
+                    type="button"
+                    className="button button-ghost button-full"
+                    disabled={busy}
+                    onClick={startOver}
+                >
+                    Use a different account
+                </button>
+            </section>
+        );
     }
 
     return (

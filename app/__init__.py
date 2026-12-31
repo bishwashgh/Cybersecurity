@@ -12,6 +12,7 @@ from . import security
 from .api import api_bp
 from .auth import auth_bp
 from .health import health_bp
+from .store import store_bp
 from .ui import ui_bp
 
 
@@ -69,6 +70,7 @@ def create_app(test_config=None):
     app.register_blueprint(auth_bp)
     app.register_blueprint(health_bp)
     app.register_blueprint(api_bp)
+    app.register_blueprint(store_bp)
     app.register_blueprint(ui_bp)
 
     # Templates call csrf_token() to put a hidden token in each form.

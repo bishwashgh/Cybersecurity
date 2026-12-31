@@ -18,6 +18,8 @@ export default function Layout() {
 
                     <nav className="site-nav" aria-label="Main">
                         <NavLink to="/" end>Security</NavLink>
+                        <NavLink to="/store">Store</NavLink>
+                        <NavLink to="/cart">Cart</NavLink>
                         <NavLink to="/register">Create account</NavLink>
                         <NavLink to="/account">Account</NavLink>
                     </nav>
@@ -35,6 +37,8 @@ export default function Layout() {
                     <p>&copy; {year} AegisID Security. All rights reserved.</p>
                     <nav className="footer-links" aria-label="Footer">
                         <Link to="/">Security overview</Link>
+                        <Link to="/store">Store</Link>
+                        <Link to="/cart">Cart</Link>
                         <Link to="/register">Create account</Link>
                         <Link to="/login">Sign in</Link>
                     </nav>
