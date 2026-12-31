@@ -115,8 +115,8 @@ def test_render_blueprint_has_database_python_and_react_services():
     assert "staticPublishPath: dist" in text
     assert "source: /api/*" in text
     assert "source: /captcha/*" in text
-    assert "https://secure-register-b5gy.onrender.com/api/*" in text
-    assert "https://secure-register-b5gy.onrender.com/captcha/*" in text
+    assert "https://secure-register-2rfv.onrender.com/api/*" in text
+    assert "https://secure-register-2rfv.onrender.com/captcha/*" in text
     assert "destination: /index.html" in text
     assert "startCommand: node server.js" not in text
 

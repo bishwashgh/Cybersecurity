@@ -63,10 +63,10 @@ services:
     routes:
       - type: rewrite
         source: /api/*
-        destination: https://secure-register-b5gy.onrender.com/api/*
+        destination: https://secure-register-2rfv.onrender.com/api/*
       - type: rewrite
         source: /captcha/*
-        destination: https://secure-register-b5gy.onrender.com/captcha/*
+        destination: https://secure-register-2rfv.onrender.com/captcha/*
       # React Router pages such as /register and /account use index.html.
       - type: rewrite
         source: /*
