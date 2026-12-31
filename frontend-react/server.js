@@ -206,7 +206,9 @@ const server = http.createServer((req, res) => {
     const relative = path.normalize(pathname).replace(/^([/\\])+/, "");
     const filePath = path.join(DIST_DIR, relative);
 
-    if (!filePath.startsWith(DIST_DIR + path.sep)) {
+    // The home page "/" gives relative "", so filePath is DIST_DIR itself.
+    // Allow that, and block any path that leaves dist/.
+    if (relative && !filePath.startsWith(DIST_DIR + path.sep)) {
         sendJson(res, 403, { status: "error", error: "Forbidden." });
         return;
     }
