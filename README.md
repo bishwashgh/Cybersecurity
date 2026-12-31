@@ -269,28 +269,37 @@ Check the current Render plans and prices.
 The `runtime.txt` file sets Python 3.13.7. If Render does not offer that
 version, change the value in `render.yaml` to a version that Render lists.
 
-### Keep the free web service awake
+### Keep the free web services awake
 
-A free Render web service sleeps after 15 minutes with no visits. The web
-service has a public health check at `GET /health`:
+A free Render web service sleeps after 15 minutes with no visits. Both web
+services have a public health check at `GET /health`. The checks need no
+login and no CSRF token, and they set no cookie.
 
-- `/health` runs `SELECT 1` on the database. It returns `200` with
-  `{"status": "ok", "database": "ok"}`, or `503` when the database is down.
+| Service | Health URL | Reply |
+| --- | --- | --- |
+| `secure-register-frontend` | `https://secure-register-frontend.onrender.com/health` | `200` with `{"status": "ok", "service": "frontend"}` |
+| `secure-register` | `https://secure-register.onrender.com/health` | Runs `SELECT 1` on the database. Returns `200` with `{"status": "ok", "database": "ok"}`, or `503` when the database is down. |
 
-It needs no login and no CSRF token, and it sets no cookie.
+A call to the frontend `/health` also sends a background request to the
+Python `/health`. So one UptimeRobot monitor on the frontend wakes both
+services.
 
-To stop the sleep, make a free monitor at UptimeRobot that points to the
-web service:
+To stop the sleep, make a free monitor at UptimeRobot:
 
 1. Create an account at <https://uptimerobot.com>.
 2. Click **Add New Monitor**.
 3. Set **Monitor Type** to `HTTP(s)`.
-4. Set **Friendly Name** to `secure-register`.
-5. Set **URL** to `https://<web-service>.onrender.com/health`.
+4. Set **Friendly Name** to `secure-register-frontend`.
+5. Set **URL** to `https://secure-register-frontend.onrender.com/health`.
+   Use your own frontend URL if the name is different.
 6. Set **Monitoring Interval** to 5 minutes, then click **Create Monitor**.
+7. Optional: add a second monitor of type `HTTP(s)` for
+   `https://secure-register.onrender.com/health`. It shows when the Python
+   service or the database is down.
 
-Render sleeps after 15 minutes, so a visit every 5 minutes keeps the service
-awake. A free Render PostgreSQL database still has its own expiry date.
+Render sleeps after 15 minutes, so a visit every 5 minutes keeps the services
+awake. UptimeRobot must stay active for this to work. A free Render
+PostgreSQL database still has its own expiry date.
 
 ## What Step 1 does
 

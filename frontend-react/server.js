@@ -5,7 +5,9 @@
 // one site, so the session cookie and the CSRF token work without cross-site
 // settings, and the Content-Security-Policy can stay strict ("'self'" only).
 //
-// GET /health answers for Render and for uptime checks.
+// GET /health answers for Render and for uptime checks. It also sends a
+// background request to the Python /health, so one monitor wakes both
+// services (a free Render web service sleeps after 15 minutes with no visits).
 
 import fs from "node:fs";
 import http from "node:http";
@@ -52,6 +54,32 @@ function setSecurityHeaders(res) {
     if (process.env.RENDER) {
         res.setHeader("Strict-Transport-Security", "max-age=31536000");
     }
+}
+
+function wakeBackend() {
+    let target;
+    try {
+        target = new URL("/health", BACKEND_URL);
+    } catch {
+        return;
+    }
+    const transport = target.protocol === "https:" ? https : http;
+    const request = transport.request(
+        {
+            protocol: target.protocol,
+            hostname: target.hostname,
+            port: target.port || (target.protocol === "https:" ? 443 : 80),
+            path: target.pathname,
+            method: "GET",
+            timeout: 15000,
+        },
+        (response) => {
+            response.resume();
+        }
+    );
+    request.on("timeout", () => request.destroy());
+    request.on("error", () => {});
+    request.end();
 }
 
 function sendJson(res, status, payload) {
@@ -155,6 +183,8 @@ const server = http.createServer((req, res) => {
     }
 
     if (pathname === "/health") {
+        setSecurityHeaders(res);
+        wakeBackend();
         sendJson(res, 200, { status: "ok", service: "frontend" });
         return;
     }
