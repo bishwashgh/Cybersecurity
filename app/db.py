@@ -1,9 +1,17 @@
 """PostgreSQL connection handling and schema setup."""
 
+import threading
+
 import psycopg
 from psycopg.rows import dict_row
 
 from flask import current_app, g
+
+# One open connection per worker thread. Opening a new PostgreSQL connection
+# for every request is slow, because of the network round trips and TLS
+# handshake. Each request still gets a clean transaction: close_db() rolls
+# it back at the end.
+_local = threading.local()
 
 
 # Each statement is run in order by init_db(). PostgreSQL can run one
@@ -173,24 +181,55 @@ SCHEMA = (
 )
 
 
+def _connect(url):
+    # dict_row lets the code read row["column"], as the pages expect.
+    return psycopg.connect(url, row_factory=dict_row)
+
+
 def get_db():
     """Return the PostgreSQL connection for the current request."""
 
     if "db" not in g:
-        # dict_row lets the code read row["column"], as the pages expect.
-        g.db = psycopg.connect(
-            current_app.config["DATABASE_URL"], row_factory=dict_row
-        )
+        url = current_app.config["DATABASE_URL"]
+        connection = getattr(_local, "connection", None)
+        if connection is not None and (
+            connection.closed or getattr(_local, "url", None) != url
+        ):
+            try:
+                connection.close()
+            except psycopg.Error:
+                pass
+            connection = None
+        if connection is None:
+            connection = _connect(url)
+            _local.connection = connection
+            _local.url = url
+        g.db = connection
 
     return g.db
 
 
 def close_db(_error=None):
-    """Close the request connection. Flask calls this at request end."""
+    """End the request transaction but keep the connection open for reuse."""
 
     connection = g.pop("db", None)
-    if connection is not None:
-        connection.close()
+    if connection is None:
+        return
+    if connection.closed:
+        if getattr(_local, "connection", None) is connection:
+            _local.connection = None
+        return
+    try:
+        connection.rollback()
+    except psycopg.Error:
+        # A broken connection is closed and dropped. The next request opens a
+        # fresh one in get_db().
+        try:
+            connection.close()
+        except psycopg.Error:
+            pass
+        if getattr(_local, "connection", None) is connection:
+            _local.connection = None
 
 
 def init_db():

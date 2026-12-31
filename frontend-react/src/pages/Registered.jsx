@@ -5,7 +5,7 @@ export default function Registered() {
     useTitle("Account created | AegisID");
     return (
         <section className="auth-card center" aria-labelledby="registered-title">
-            <div className="success-badge" aria-hidden="true">&#10003;</div>
+            <p className="done-mark" aria-hidden="true">&#10003;</p>
             <h1 id="registered-title">Account created</h1>
             <p className="intro">Your account is ready. Sign in with your username and password.</p>
             <div className="stack-actions">

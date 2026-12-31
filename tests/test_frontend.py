@@ -1,111 +1,54 @@
-"""Tests for the new interface pages and static files.
+"""Tests that the backend serves no interface and the React site exists.
 
-The new interface is HTML, CSS and JavaScript served by the Flask app under
-/app/. It calls the JSON API at /api/* on the same site.
+The backend is a JSON API only. The user interface is the separate React
+site in ``frontend-react/``.
 """
 
 from pathlib import Path
 
-FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
+ROOT_DIR = Path(__file__).resolve().parents[1]
+REACT_DIR = ROOT_DIR / "frontend-react"
 
 
-def test_new_interface_pages_render_with_mobile_viewport_and_skip_link(client):
-    for path, text in (
-        ("/app/", "Secure accounts start here."),
-        ("/app/register", "Create an account"),
-        ("/app/login", "Sign in"),
-        ("/app/registered", "Account created"),
-        ("/app/account", "Your account"),
-        ("/app/change-password", "Change password"),
+def test_backend_has_no_html_ui_routes(client):
+    for method, path in (
+        ("GET", "/"),
+        ("GET", "/app/"),
+        ("GET", "/app/register"),
+        ("GET", "/app/login"),
+        ("GET", "/register"),
+        ("GET", "/login"),
+        ("GET", "/registered"),
+        ("GET", "/account"),
+        ("GET", "/account/change-password"),
+        ("GET", "/static/css/style.css"),
+        ("POST", "/register"),
+        ("POST", "/login"),
+        ("POST", "/logout"),
+        ("POST", "/captcha/new"),
     ):
-        response = client.get(path)
-        html = response.get_data(as_text=True)
-        assert response.status_code == 200, path
-        assert text in html, path
-        assert 'name="viewport"' in html
-        assert 'class="skip-link"' in html
-        assert 'id="main-content"' in html
-        assert "/app/static/css/style.css" in html
-        assert "X-Content-Type-Options" in response.headers
-        assert "no-store" in response.headers["Cache-Control"]
+        response = client.open(path, method=method)
+        assert response.status_code == 404, (method, path)
+        assert response.mimetype == "application/json", (method, path)
 
 
-def test_new_interface_links_stay_under_app(client):
-    html = client.get("/app/").get_data(as_text=True)
-    assert 'href="/app/register"' in html
-    assert 'href="/app/login"' in html
-    assert 'href="/register"' not in html
-    assert 'href="/login"' not in html
+def test_backend_keeps_api_health_and_captcha_images(client):
+    assert client.get("/api/csrf").status_code == 200
+    assert client.get("/api/config").status_code == 200
+    assert client.get("/health").status_code == 200
 
 
-def test_new_register_page_has_all_three_captcha_modes(client):
-    html = client.get("/app/register").get_data(as_text=True)
-
-    assert 'data-captcha-kind="text"' in html
-    assert 'data-captcha-kind="image"' in html
-    assert 'data-captcha-kind="swipe"' in html
-    assert 'id="captcha-choices"' in html
-    assert 'id="captcha-swipe"' in html
-    assert 'id="swipe-range"' in html
-    assert 'id="captcha-image"' in html
-    assert "/app/static/js/register.js" in html
-    assert "/app/static/js/password-strength.js" in html
-
-
-def test_new_interface_static_files_are_served(client):
-    for path in (
-        "/app/static/css/style.css",
-        "/app/static/js/api.js",
-        "/app/static/js/register.js",
-        "/app/static/js/login.js",
-        "/app/static/js/account.js",
-        "/app/static/js/change-password.js",
-        "/app/static/js/password-strength.js",
+def test_backend_has_no_frontend_folders():
+    for folder in (
+        ROOT_DIR / "frontend",
+        ROOT_DIR / "app" / "templates",
+        ROOT_DIR / "app" / "static",
     ):
-        response = client.get(path)
-        assert response.status_code == 200, path
-        assert "default-src 'self'" in response.headers["Content-Security-Policy"]
-        assert "no-store" not in response.headers.get("Cache-Control", "")
-
-
-def test_new_interface_templates_have_no_inline_scripts_styles_or_handlers():
-    for path in (FRONTEND_DIR / "templates").glob("*.html"):
-        html = path.read_text(encoding="utf-8")
-        assert "<script>" not in html, path.name
-        assert "style=" not in html, path.name
-        assert "onclick=" not in html, path.name
-        assert "onload=" not in html, path.name
-
-
-def test_new_interface_script_redirects_stay_under_app():
-    checks = {
-        "register.js": ('"/app/registered"', '"/registered"'),
-        "login.js": ('"/app/account"', '"/account"'),
-        "account.js": ('"/app/login"', '"/login"'),
-        "change-password.js": ('"/app/account?changed=1"', '"/account?changed=1"'),
-    }
-    for name, (new_path, old_path) in checks.items():
-        text = (FRONTEND_DIR / "static" / "js" / name).read_text(encoding="utf-8")
-        assert new_path in text, name
-        assert old_path not in text, name
-
-
-def test_start_page_opens_the_new_interface(client):
-    response = client.get("/")
-    assert response.status_code == 302
-    assert response.headers["Location"].endswith("/app/")
-
-
-def test_frontend_folder_has_no_python_service():
-    assert not (FRONTEND_DIR / "app.py").exists()
-    assert not (FRONTEND_DIR / "wsgi.py").exists()
-
-
-REACT_DIR = Path(__file__).resolve().parents[1] / "frontend-react"
+        assert not folder.exists(), folder
 
 
 def test_render_blueprint_has_database_python_and_react_services():
-    text = (Path(__file__).resolve().parents[1] / "render.yaml").read_text(encoding="utf-8")
+    text = (ROOT_DIR / "render.yaml").read_text(encoding="utf-8")
 
     assert "name: secure-register-db" in text
     assert "name: secure-register\n" in text
@@ -153,8 +96,8 @@ def test_react_frontend_app_and_proxy_server_exist():
     } <= pages
 
     server = (REACT_DIR / "server.js").read_text(encoding="utf-8")
-    assert '"/api/"' in server
-    assert '"/captcha/"' in server
+    assert '\"/api/\"' in server
+    assert '\"/captcha/\"' in server
     assert "BACKEND_URL" in server
     assert "Content-Security-Policy" in server
 
@@ -163,12 +106,12 @@ def test_react_register_page_has_all_three_captcha_modes():
     captcha = (REACT_DIR / "src" / "components" / "Captcha.jsx").read_text(encoding="utf-8")
     register = (REACT_DIR / "src" / "pages" / "Register.jsx").read_text(encoding="utf-8")
 
-    assert '"text"' in captcha
-    assert '"image"' in captcha
-    assert '"swipe"' in captcha
-    assert '"/api/captcha/new"' in captcha
+    assert '\"text\"' in captcha
+    assert '\"image\"' in captcha
+    assert '\"swipe\"' in captcha
+    assert '\"/api/captcha/new\"' in captcha
     assert "apiUrl" in captcha
-    assert '"/api/register"' in register
+    assert '\"/api/register\"' in register
     assert "PasswordStrength" in register
     assert "Captcha" in register
 
@@ -181,21 +124,21 @@ def test_react_has_mfa_and_store_pages_and_calls():
     orders = (REACT_DIR / "src" / "pages" / "Orders.jsx").read_text(encoding="utf-8")
     app_file = (REACT_DIR / "src" / "App.jsx").read_text(encoding="utf-8")
 
-    assert '"/api/login/mfa"' in login
+    assert '\"/api/login/mfa\"' in login
     assert "Google Authenticator" in login
-    assert '"/api/mfa/setup"' in account
-    assert '"/api/mfa/enable"' in account
-    assert '"/api/mfa/disable"' in account
+    assert '\"/api/mfa/setup\"' in account
+    assert '\"/api/mfa/enable\"' in account
+    assert '\"/api/mfa/disable\"' in account
     assert "qrPath" in account
     assert "recentActivity" in account
-    assert '"/api/store/products"' in store
-    assert '"/api/store/cart"' in store
-    assert '"/api/store/checkout"' in cart
-    assert '"/api/store/cart/remove"' in cart
-    assert '"/api/store/orders"' in orders
-    assert 'path="/store"' in app_file
-    assert 'path="/cart"' in app_file
-    assert 'path="/orders"' in app_file
+    assert '\"/api/store/products\"' in store
+    assert '\"/api/store/cart\"' in store
+    assert '\"/api/store/checkout\"' in cart
+    assert '\"/api/store/cart/remove\"' in cart
+    assert '\"/api/store/orders\"' in orders
+    assert 'path=\"/store\"' in app_file
+    assert 'path=\"/cart\"' in app_file
+    assert 'path=\"/orders\"' in app_file
 
 
 def test_react_frontend_reads_api_address_from_env():

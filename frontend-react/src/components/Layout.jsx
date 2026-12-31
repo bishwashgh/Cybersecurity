@@ -9,22 +9,18 @@ export default function Layout() {
             <header className="site-header">
                 <div className="header-inner">
                     <Link className="brand" to="/">
-                        <svg className="brand-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-3z" />
-                            <path d="M9 12l2 2 4-4" />
-                        </svg>
-                        <span>Aegis<span className="brand-accent">ID</span></span>
+                        Aegis<span>ID</span>
                     </Link>
 
                     <nav className="site-nav" aria-label="Main">
-                        <NavLink to="/" end>Security</NavLink>
+                        <NavLink to="/" end>Overview</NavLink>
                         <NavLink to="/store">Store</NavLink>
                         <NavLink to="/cart">Cart</NavLink>
                         <NavLink to="/register">Create account</NavLink>
                         <NavLink to="/account">Account</NavLink>
                     </nav>
 
-                    <Link className="header-action" to="/login">Sign In</Link>
+                    <Link className="header-action" to="/login">Sign in</Link>
                 </div>
             </header>
 
@@ -34,11 +30,12 @@ export default function Layout() {
 
             <footer className="site-footer">
                 <div className="footer-inner">
-                    <p>&copy; {year} AegisID Security. All rights reserved.</p>
+                    <p className="footer-brand">AegisID</p>
+                    <p className="footer-note">
+                        &copy; {year} AegisID. A university cybersecurity project.
+                    </p>
                     <nav className="footer-links" aria-label="Footer">
-                        <Link to="/">Security overview</Link>
                         <Link to="/store">Store</Link>
-                        <Link to="/cart">Cart</Link>
                         <Link to="/register">Create account</Link>
                         <Link to="/login">Sign in</Link>
                     </nav>

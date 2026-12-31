@@ -90,9 +90,9 @@ export default function Register() {
         <section className="auth-card register-card" aria-labelledby="register-title">
             <div className="register-form">
                 <header className="card-head">
-                    <h1 id="register-title">Create Secure Account</h1>
+                    <h1 id="register-title">Create an account</h1>
                     <p className="intro">
-                        Establish your AegisID credentials with strong password protection.
+                        Pick a username and a strong password, then pass a short human check.
                     </p>
                 </header>
 
@@ -158,8 +158,7 @@ export default function Register() {
                     {errors.captcha && <p className="error">{errors.captcha}</p>}
 
                     <button type="submit" className="button button-primary button-full" disabled={busy}>
-                        {busy ? "Creating account..." : "Create Secure Account"}
-                        {!busy && <span className="button-arrow" aria-hidden="true">&rarr;</span>}
+                        {busy ? "Creating account..." : "Create account"}
                     </button>
                 </form>
 

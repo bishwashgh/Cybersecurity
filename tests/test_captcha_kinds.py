@@ -21,7 +21,7 @@ from app.captcha import (
     render_swipe_challenge,
 )
 from app.db import get_db
-from conftest import TEST_SECRET_KEY, TEST_CAPTCHA_CODE, fetch_registration_form
+from conftest import TEST_SECRET_KEY, TEST_CAPTCHA_CODE, get_csrf, post_json
 
 
 def make_captcha(app, kind, now=None):
@@ -176,26 +176,19 @@ def test_refresh_endpoint_can_create_image_and_swipe_kinds(app, client, monkeypa
         "generate_swipe_challenge",
         lambda: ("90", b"\x89PNG\r\n\x1a\nbg", b"\x89PNG\r\n\x1a\npiece", "Slide the puzzle piece into the hole."),
     )
-    _response, _token, csrf = fetch_registration_form(client)
+    csrf = get_csrf(client)
 
     for kind in ("image", "swipe"):
-        response = client.post(
-            "/captcha/new",
-            headers={"X-CSRF-Token": csrf},
-            json={"kind": kind},
-        )
+        response = post_json(client, "/api/captcha/new", {"kind": kind}, csrf)
         assert response.status_code == 200
         data = response.get_json()
-        assert set(data) == {"token", "image_url"}
+        assert data["kind"] == kind
+        assert data["token"]
         with app.app_context():
             row = get_db().execute(
                 "SELECT kind FROM captchas WHERE token = %s", (data["token"],)
             ).fetchone()
         assert row["kind"] == kind
 
-    bad = client.post(
-        "/captcha/new",
-        headers={"X-CSRF-Token": csrf},
-        json={"kind": "video"},
-    )
+    bad = post_json(client, "/api/captcha/new", {"kind": "video"}, csrf)
     assert bad.status_code == 400

@@ -145,8 +145,8 @@ export default function Account() {
     return (
         <section className="auth-card" aria-labelledby="account-title">
             <header className="card-head">
-                <p className="eyebrow">Account overview</p>
                 <h1 id="account-title">Your account</h1>
+                <p className="intro">Manage your password, two-factor sign-in and recent activity.</p>
             </header>
 
             {success && <div className="alert alert-success" role="status">{success}</div>}

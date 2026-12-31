@@ -107,10 +107,9 @@ def add_security_headers(response):
     if current_app.config.get("SESSION_COOKIE_SECURE"):
         headers.setdefault("Strict-Transport-Security", "max-age=31536000")
 
-    # Private pages and error pages must not stay in a shared cache or in the
-    # browser's back-forward cache. Static files may still be cached.
-    if not (request.endpoint or "").endswith(".static"):
-        headers.setdefault("Cache-Control", "no-store")
+    # API replies and error replies must not stay in a shared cache or in the
+    # browser's back-forward cache.
+    headers.setdefault("Cache-Control", "no-store")
 
     return response
 

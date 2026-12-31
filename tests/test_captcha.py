@@ -20,7 +20,7 @@ from app.captcha import (
     render_image,
 )
 from app.db import get_db
-from conftest import TEST_CAPTCHA_CODE, TEST_SECRET_KEY, fetch_registration_form
+from conftest import TEST_CAPTCHA_CODE, TEST_SECRET_KEY, get_csrf, new_captcha, post_json
 
 
 def make_captcha(app, now=None, replace_token=None):
@@ -244,7 +244,9 @@ def test_expired_captcha_image_returns_404(app, client):
 
 
 def test_consumed_captcha_image_is_no_longer_served(app, client):
-    _response, token, csrf = fetch_registration_form(client)
+    csrf = get_csrf(client)
+    captcha = new_captcha(client, csrf)
+    token = captcha["token"]
 
     with app.app_context():
         with client.session_transaction() as session:
@@ -253,31 +255,36 @@ def test_consumed_captcha_image_is_no_longer_served(app, client):
             get_db(), token, TEST_CAPTCHA_CODE, TEST_SECRET_KEY, owner=owner
         )
     assert consumed is True
-    assert client.get(f"/captcha/{token}.png").status_code == 404
+    assert client.get(captcha["imageUrl"]).status_code == 404
 
 
 def test_image_and_refresh_replies_are_not_cached_or_sniffed(app, client):
-    _response, token, csrf = fetch_registration_form(client)
+    csrf = get_csrf(client)
+    captcha = new_captcha(client, csrf)
 
-    image = client.get(f"/captcha/{token}.png")
+    image = client.get(captcha["imageUrl"])
     assert image.headers["X-Content-Type-Options"] == "nosniff"
 
-    refresh = client.post(
-        "/captcha/new",
-        headers={"X-CSRF-Token": csrf},
-        json={"previous_token": token},
+    refresh = post_json(
+        client,
+        "/api/captcha/new",
+        {"kind": "text", "previous_token": captcha["token"]},
+        csrf,
     )
     assert refresh.status_code == 200
     assert refresh.headers["X-Content-Type-Options"] == "nosniff"
 
 
 def test_refresh_endpoint_replaces_the_old_token(app, client):
-    _response, old_token, csrf = fetch_registration_form(client)
+    csrf = get_csrf(client)
+    old_captcha = new_captcha(client, csrf)
+    old_token = old_captcha["token"]
 
-    response = client.post(
-        "/captcha/new",
-        headers={"X-CSRF-Token": csrf},
-        json={"previous_token": old_token},
+    response = post_json(
+        client,
+        "/api/captcha/new",
+        {"kind": "text", "previous_token": old_token},
+        csrf,
     )
     assert response.status_code == 200
 
@@ -290,32 +297,36 @@ def test_refresh_endpoint_replaces_the_old_token(app, client):
 
     # The old image and the old token no longer work.
     assert client.get(f"/captcha/{old_token}.png").status_code == 404
-    assert client.get(data["image_url"]).status_code == 200
+    assert client.get(data["imageUrl"]).status_code == 200
 
-    old_submit = client.post(
-        "/register",
-        data={
-            "csrf_token": csrf,
+    old_submit = post_json(
+        client,
+        "/api/register",
+        {
             "username": "alice",
             "password": "Correct-Horse-42",
             "confirm_password": "Correct-Horse-42",
             "captcha_token": old_token,
             "captcha_answer": TEST_CAPTCHA_CODE,
         },
+        csrf,
     )
-    assert old_submit.status_code == 200
-    assert "wrong or has expired" in old_submit.get_data(as_text=True)
+    assert old_submit.status_code == 422
+    assert "wrong or has expired" in old_submit.get_json()["errors"]["captcha"]
 
 
 def test_failed_refresh_does_not_replace_the_old_token(app, client):
-    _response, old_token, _csrf = fetch_registration_form(client)
+    csrf = get_csrf(client)
+    old_captcha = new_captcha(client, csrf)
+    old_token = old_captcha["token"]
 
-    response = client.post(
-        "/captcha/new",
-        headers={"X-CSRF-Token": "wrong-token"},
-        json={"previous_token": old_token},
+    response = post_json(
+        client,
+        "/api/captcha/new",
+        {"kind": "text", "previous_token": old_token},
+        "wrong-token",
     )
     assert response.status_code == 400
 
     assert captcha_row(app, old_token) is not None
-    assert client.get(f"/captcha/{old_token}.png").status_code == 200
+    assert client.get(old_captcha["imageUrl"]).status_code == 200

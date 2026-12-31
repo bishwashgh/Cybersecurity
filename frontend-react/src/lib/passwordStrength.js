@@ -162,7 +162,76 @@ export function evaluatePassword(password, username, commonPasswords) {
         level = "strong";
     }
 
-    return { level, score, tips, valid: level !== "weak" };
+    const checks = [
+        { id: "length", label: "12+ characters", ok: pw.length >= 12 },
+        { id: "case", label: "Uppercase & lowercase", ok: hasLower && hasUpper },
+        { id: "mix", label: "Numbers & symbols", ok: hasDigit && hasOther },
+        {
+            id: "patterns",
+            label: "No common patterns",
+            ok: pw.length > 0 && blockers.length === 0,
+        },
+    ];
+
+    const bits = entropyBits(pw, hasLower, hasUpper, hasDigit, hasOther);
+
+    return {
+        level,
+        score,
+        tips,
+        valid: level !== "weak",
+        checks,
+        entropyBits: bits,
+        crackTime: bits > 0 ? formatCrackTime(bits) : "",
+    };
+}
+
+function entropyBits(pw, hasLower, hasUpper, hasDigit, hasOther) {
+    if (!pw.length) {
+        return 0;
+    }
+    let pool = 0;
+    if (hasLower) pool += 26;
+    if (hasUpper) pool += 26;
+    if (hasDigit) pool += 10;
+    if (hasOther) pool += 33;
+    if (!pool) {
+        return 0;
+    }
+    return Math.round(pw.length * Math.log2(pool));
+}
+
+// A rough time estimate for an offline attacker who tries 1 billion guesses
+// per second. It only shows the size of the search space.
+function formatCrackTime(bits) {
+    const seconds = Math.pow(2, bits) / 2 / 1e9;
+    if (!Number.isFinite(seconds)) {
+        return "more than 1 million centuries";
+    }
+    if (seconds < 1) {
+        return "under 1 second";
+    }
+    if (seconds < 60) {
+        return "~" + Math.round(seconds) + " seconds";
+    }
+    if (seconds < 3600) {
+        return "~" + Math.round(seconds / 60) + " minutes";
+    }
+    if (seconds < 86400) {
+        return "~" + Math.round(seconds / 3600) + " hours";
+    }
+    if (seconds < 31557600) {
+        return "~" + Math.round(seconds / 86400) + " days";
+    }
+    const years = seconds / 31557600;
+    if (years < 100) {
+        return "~" + years.toFixed(1) + " years";
+    }
+    const centuries = years / 100;
+    if (centuries >= 1000000) {
+        return "more than 1 million centuries";
+    }
+    return "~" + centuries.toFixed(1) + " centuries";
 }
 
 export function strengthLabel(level) {

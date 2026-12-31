@@ -10,8 +10,10 @@ from app.passwords import verify_password
 from conftest import (
     TEST_CAPTCHA_CODE,
     database_text,
-    fetch_registration_form,
-    submit_registration,
+    get_csrf,
+    new_captcha,
+    post_json,
+    register,
 )
 
 
@@ -29,25 +31,26 @@ def captcha_row(app, token):
         ).fetchone()
 
 
+def register_payload(token, username="alice", password="Correct-Horse-42"):
+    return {
+        "username": username,
+        "password": password,
+        "confirm_password": password,
+        "captcha_token": token,
+        "captcha_answer": TEST_CAPTCHA_CODE,
+    }
+
+
 # ---------------------------------------------------------------------------
-# The form and the human check
+# The human check
 # ---------------------------------------------------------------------------
 
-def test_registration_page_has_all_fields(client):
-    response, captcha_token, _csrf = fetch_registration_form(client)
-    html = response.get_data(as_text=True)
 
-    assert response.status_code == 200
-    for field in ("username", "password", "confirm_password", "captcha_answer"):
-        assert f'name="{field}"' in html
-    assert TEST_CAPTCHA_CODE not in html
-    assert captcha_token in html
+def test_captcha_answer_is_not_in_reply_cookie_or_session(client):
+    csrf = get_csrf(client)
+    response = post_json(client, "/api/captcha/new", {"kind": "text"}, csrf)
 
-
-def test_captcha_answer_is_not_in_page_cookie_or_session(client):
-    response, _captcha_token, _csrf = fetch_registration_form(client)
-
-    # The answer is not in the page text or in any cookie header.
+    # The answer is not in the reply text or in any cookie header.
     assert TEST_CAPTCHA_CODE not in response.get_data(as_text=True)
     for cookie_header in response.headers.getlist("Set-Cookie"):
         assert TEST_CAPTCHA_CODE not in cookie_header
@@ -58,8 +61,9 @@ def test_captcha_answer_is_not_in_page_cookie_or_session(client):
 
 
 def test_captcha_database_row_has_no_plain_answer(app, client):
-    _response, token, _csrf = fetch_registration_form(client)
-    row = captcha_row(app, token)
+    csrf = get_csrf(client)
+    captcha = new_captcha(client, csrf)
+    row = captcha_row(app, captcha["token"])
 
     assert row is not None
     assert row["answer_hash"] != TEST_CAPTCHA_CODE
@@ -72,9 +76,10 @@ def test_captcha_database_row_has_no_plain_answer(app, client):
 
 
 def test_captcha_image_is_served_without_caching(app, client):
-    _response, token, _csrf = fetch_registration_form(client)
+    csrf = get_csrf(client)
+    captcha = new_captcha(client, csrf)
 
-    response = client.get(f"/captcha/{token}.png")
+    response = client.get(captcha["imageUrl"])
 
     assert response.status_code == 200
     assert response.content_type == "image/png"
@@ -88,98 +93,100 @@ def test_unknown_captcha_image_returns_404(client):
 
 
 def test_captcha_answer_ignores_case_and_spaces(app, client):
-    _response, token, csrf = fetch_registration_form(client)
+    response = register(client, captcha_answer=" zq7 w9k ")
 
-    response = submit_registration(
-        client,
-        captcha_token=token,
-        csrf_token=csrf,
-        captcha_answer=" zq7 w9k ",
-    )
-
-    assert response.status_code == 302
+    assert response.status_code == 201
     assert len(user_rows(app)) == 1
 
 
 def test_wrong_captcha_is_rejected_and_uses_up_the_token(app, client):
-    _response, token, csrf = fetch_registration_form(client)
+    csrf = get_csrf(client)
+    captcha = new_captcha(client, csrf)
+    payload = register_payload(captcha["token"])
 
-    first = submit_registration(
-        client, captcha_token=token, csrf_token=csrf, captcha_answer="WRONG1"
-    )
-    assert first.status_code == 200
-    assert "wrong or has expired" in first.get_data(as_text=True)
+    first = post_json(client, "/api/register", {**payload, "captcha_answer": "WRONG1"}, csrf)
+    assert first.status_code == 422
+    assert "wrong or has expired" in first.get_json()["errors"]["captcha"]
 
     # The same token cannot be tried again, even with the correct answer.
-    second = submit_registration(
-        client, captcha_token=token, csrf_token=csrf, captcha_answer=TEST_CAPTCHA_CODE
-    )
-    assert second.status_code == 200
-    assert "wrong or has expired" in second.get_data(as_text=True)
+    second = post_json(client, "/api/register", payload, csrf)
+    assert second.status_code == 422
+    assert "wrong or has expired" in second.get_json()["errors"]["captcha"]
     assert user_rows(app) == []
 
 
 def test_captcha_is_single_use_after_success(app, client):
-    _response, token, csrf = fetch_registration_form(client)
+    csrf = get_csrf(client)
+    captcha = new_captcha(client, csrf)
+    payload = register_payload(captcha["token"])
 
-    first = submit_registration(client, captcha_token=token, csrf_token=csrf)
-    assert first.status_code == 302
+    first = post_json(client, "/api/register", payload, csrf)
+    assert first.status_code == 201
 
     # Reuse the used token for a second account.
-    second = submit_registration(
-        client, captcha_token=token, csrf_token=csrf, username="bob"
+    second = post_json(
+        client, "/api/register", {**payload, "username": "bob"}, csrf
     )
-    assert second.status_code == 200
-    assert "wrong or has expired" in second.get_data(as_text=True)
+    assert second.status_code == 422
+    assert "wrong or has expired" in second.get_json()["errors"]["captcha"]
     assert [row["username"] for row in user_rows(app)] == ["alice"]
 
 
 def test_expired_captcha_is_rejected(app, client):
-    _response, token, csrf = fetch_registration_form(client)
+    csrf = get_csrf(client)
+    captcha = new_captcha(client, csrf)
 
     with app.app_context():
         connection = get_db()
         connection.execute(
             "UPDATE captchas SET expires_at = %s WHERE token = %s",
-            (time.time() - 1, token),
+            (time.time() - 1, captcha["token"]),
         )
         connection.commit()
 
-    response = submit_registration(client, captcha_token=token, csrf_token=csrf)
+    response = post_json(
+        client, "/api/register", register_payload(captcha["token"]), csrf
+    )
 
-    assert response.status_code == 200
-    assert "wrong or has expired" in response.get_data(as_text=True)
+    assert response.status_code == 422
+    assert "wrong or has expired" in response.get_json()["errors"]["captcha"]
     assert user_rows(app) == []
 
 
-def test_refresh_button_endpoint_returns_a_new_public_token(app, client):
-    _response, old_token, csrf = fetch_registration_form(client)
+def test_refresh_endpoint_returns_a_new_public_token(app, client):
+    csrf = get_csrf(client)
+    old = new_captcha(client, csrf)
 
-    response = client.post("/captcha/new", headers={"X-CSRF-Token": csrf})
+    response = post_json(
+        client,
+        "/api/captcha/new",
+        {"kind": "text", "previous_token": old["token"]},
+        csrf,
+    )
 
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
 
     data = response.get_json()
-    assert set(data) == {"token", "image_url"}
-    assert data["token"] != old_token
-    assert data["image_url"] == f"/captcha/{data['token']}.png"
+    assert data["token"] != old["token"]
+    assert data["imageUrl"] == f"/captcha/{data['token']}.png"
     assert TEST_CAPTCHA_CODE not in response.get_data(as_text=True)
 
-    image = client.get(data["image_url"])
+    image = client.get(data["imageUrl"])
     assert image.status_code == 200
     assert image.content_type == "image/png"
 
 
 def test_refresh_endpoint_needs_a_valid_csrf_token(app, client):
-    _response, _token, _csrf = fetch_registration_form(client)
+    csrf = get_csrf(client)
+    new_captcha(client, csrf)
 
     with app.app_context():
         before = get_db().execute(
             "SELECT COUNT(*) AS total FROM captchas"
         ).fetchone()["total"]
 
-    response = client.post("/captcha/new")
+    response = post_json(client, "/api/captcha/new", {"kind": "text"})
     assert response.status_code == 400
 
     with app.app_context():
@@ -193,28 +200,38 @@ def test_refresh_endpoint_needs_a_valid_csrf_token(app, client):
 # CSRF protection
 # ---------------------------------------------------------------------------
 
-def test_registration_needs_a_valid_csrf_token(app, client):
-    _response, token, _csrf = fetch_registration_form(client)
 
-    response = submit_registration(
-        client, captcha_token=token, csrf_token="not-the-session-token"
+def test_registration_needs_a_valid_csrf_token(app, client):
+    csrf = get_csrf(client)
+    captcha = new_captcha(client, csrf)
+
+    response = post_json(
+        client,
+        "/api/register",
+        register_payload(captcha["token"]),
+        "not-the-session-token",
     )
 
     assert response.status_code == 400
-    assert "session has expired" in response.get_data(as_text=True)
+    assert "session has expired" in response.get_json()["error"]
     assert user_rows(app) == []
 
 
 def test_bad_csrf_does_not_use_up_the_captcha(app, client):
-    _response, token, csrf = fetch_registration_form(client)
+    csrf = get_csrf(client)
+    captcha = new_captcha(client, csrf)
 
-    bad = submit_registration(client, captcha_token=token, csrf_token="wrong")
+    bad = post_json(
+        client, "/api/register", register_payload(captcha["token"]), "wrong"
+    )
     assert bad.status_code == 400
 
     # The CAPTCHA was not checked on the bad request, so the original token
     # still works with the real CSRF token.
-    good = submit_registration(client, captcha_token=token, csrf_token=csrf)
-    assert good.status_code == 302
+    good = post_json(
+        client, "/api/register", register_payload(captcha["token"]), csrf
+    )
+    assert good.status_code == 201
     assert len(user_rows(app)) == 1
 
 
@@ -222,20 +239,17 @@ def test_bad_csrf_does_not_use_up_the_captcha(app, client):
 # Successful registration and duplicates
 # ---------------------------------------------------------------------------
 
+
 def test_successful_registration_stores_only_a_password_hash(app, client, caplog):
     password = "Correct-Horse-42"
-    _response, token, csrf = fetch_registration_form(client)
 
     with caplog.at_level(logging.DEBUG):
-        response = submit_registration(
-            client, captcha_token=token, csrf_token=csrf, password=password
-        )
+        response = register(client, password=password)
 
-    assert response.status_code == 302
-    assert response.headers["Location"].endswith("/registered")
-
-    page = client.get(response.headers["Location"])
-    assert "Account created" in page.get_data(as_text=True)
+    assert response.status_code == 201
+    body = response.get_data(as_text=True)
+    assert "Account created" in response.get_json()["message"]
+    assert password not in body
 
     rows = user_rows(app)
     assert len(rows) == 1
@@ -244,7 +258,6 @@ def test_successful_registration_stores_only_a_password_hash(app, client, caplog
     assert user["username_normalized"] == "alice"
     assert user["password_hash"] != password
     assert password not in user["password_hash"]
-    assert password not in page.get_data(as_text=True)
     assert password not in caplog.text
 
     # The stored database rows must not contain the plain password either.
@@ -253,8 +266,7 @@ def test_successful_registration_stores_only_a_password_hash(app, client, caplog
 
 def test_stored_hash_can_verify_the_password(app, client):
     password = "Correct-Horse-42"
-    _response, token, csrf = fetch_registration_form(client)
-    submit_registration(client, captcha_token=token, csrf_token=csrf, password=password)
+    register(client, password=password)
 
     stored_hash = user_rows(app)[0]["password_hash"]
     assert verify_password(stored_hash, password)
@@ -262,17 +274,13 @@ def test_stored_hash_can_verify_the_password(app, client):
 
 
 def test_duplicate_username_is_rejected_with_case_insensitive_match(app, client):
-    _response, token, csrf = fetch_registration_form(client)
-    first = submit_registration(client, captcha_token=token, csrf_token=csrf)
-    assert first.status_code == 302
+    first = register(client)
+    assert first.status_code == 201
 
-    _response, token, csrf = fetch_registration_form(client)
-    second = submit_registration(
-        client, captcha_token=token, csrf_token=csrf, username="ALICE"
-    )
+    second = register(client, username="ALICE")
 
-    assert second.status_code == 200
-    assert "already taken" in second.get_data(as_text=True)
+    assert second.status_code == 422
+    assert "already taken" in second.get_json()["errors"]["username"]
     assert [row["username"] for row in user_rows(app)] == ["alice"]
 
 
@@ -280,14 +288,11 @@ def test_duplicate_username_is_rejected_with_case_insensitive_match(app, client)
 # Server-side input validation
 # ---------------------------------------------------------------------------
 
+
 def test_username_is_trimmed_before_it_is_saved(app, client):
-    _response, token, csrf = fetch_registration_form(client)
+    response = register(client, username="  alice  ")
 
-    response = submit_registration(
-        client, captcha_token=token, csrf_token=csrf, username="  alice  "
-    )
-
-    assert response.status_code == 302
+    assert response.status_code == 201
     assert user_rows(app)[0]["username"] == "alice"
 
 
@@ -303,60 +308,39 @@ def test_username_is_trimmed_before_it_is_saved(app, client):
     ],
 )
 def test_invalid_usernames_are_rejected(app, client, username, expected_message):
-    _response, token, csrf = fetch_registration_form(client)
+    response = register(client, username=username)
 
-    response = submit_registration(
-        client, captcha_token=token, csrf_token=csrf, username=username
-    )
-    html = response.get_data(as_text=True)
-
-    assert response.status_code == 200
-    assert expected_message in html
+    assert response.status_code == 422
+    assert expected_message in response.get_json()["errors"]["username"]
     assert user_rows(app) == []
 
 
 @pytest.mark.parametrize("password", ["short7!", "x" * 129])
 def test_passwords_outside_the_length_range_are_rejected(app, client, password):
-    _response, token, csrf = fetch_registration_form(client)
+    response = register(client, password=password)
 
-    response = submit_registration(
-        client, captcha_token=token, csrf_token=csrf, password=password
-    )
-    html = response.get_data(as_text=True)
-
-    assert response.status_code == 200
-    assert "Password must be" in html
+    assert response.status_code == 422
+    assert "Password must be" in response.get_json()["errors"]["password"]
     assert user_rows(app) == []
 
 
 def test_mismatched_passwords_are_rejected(app, client):
-    _response, token, csrf = fetch_registration_form(client)
-
-    response = submit_registration(
+    response = register(
         client,
-        captcha_token=token,
-        csrf_token=csrf,
         password="Correct-Horse-42",
         confirm_password="Correct-Horse-43",
     )
 
-    assert response.status_code == 200
-    assert "passwords do not match" in response.get_data(as_text=True)
+    assert response.status_code == 422
+    assert "passwords do not match" in response.get_json()["errors"]["confirm_password"]
     assert user_rows(app) == []
 
 
 def test_errors_do_not_refill_password_fields(app, client):
-    _response, token, csrf = fetch_registration_form(client)
     password = "Correct-Horse-42"
 
-    response = submit_registration(
-        client,
-        captcha_token=token,
-        csrf_token=csrf,
-        username="x",
-        password=password,
-    )
-    html = response.get_data(as_text=True)
+    response = register(client, username="x", password=password)
+    body = response.get_data(as_text=True)
 
-    assert response.status_code == 200
-    assert password not in html
+    assert response.status_code == 422
+    assert password not in body

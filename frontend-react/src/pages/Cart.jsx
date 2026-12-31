@@ -167,7 +167,6 @@ export default function Cart() {
         <section aria-labelledby="cart-title">
             <header className="store-head">
                 <div>
-                    <p className="eyebrow">Checkout</p>
                     <h1 id="cart-title">Your cart</h1>
                     <p className="intro">
                         The server computes the total from the stored prices and checks the stock.

@@ -37,7 +37,6 @@ export default function Orders() {
         <section aria-labelledby="orders-title">
             <header className="store-head">
                 <div>
-                    <p className="eyebrow">Order history</p>
                     <h1 id="orders-title">Your orders</h1>
                     <p className="intro">Only your own orders appear here.</p>
                 </div>

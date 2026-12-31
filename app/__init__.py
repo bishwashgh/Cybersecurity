@@ -1,4 +1,8 @@
-"""Application factory for the secure registration prototype."""
+"""Application factory for the secure registration prototype.
+
+This service is the JSON API only. The user interface is a separate React
+site in ``frontend-react/``.
+"""
 
 import os
 import secrets
@@ -10,10 +14,9 @@ from . import db
 from . import errors
 from . import security
 from .api import api_bp
-from .auth import auth_bp
+from .captcha_routes import captcha_bp
 from .health import health_bp
 from .store import store_bp
-from .ui import ui_bp
 
 
 def create_app(test_config=None):
@@ -23,7 +26,13 @@ def create_app(test_config=None):
     defaults below and the PostgreSQL address in ``DATABASE_URL``.
     """
 
-    app = Flask(__name__, instance_relative_config=True)
+    # This service has no HTML pages or static files.
+    app = Flask(
+        __name__,
+        instance_relative_config=True,
+        static_folder=None,
+        template_folder=None,
+    )
 
     # The React static site is on another origin. Set FRONTEND_ORIGIN to its
     # address to allow CORS from that site only. Cross-origin cookies need
@@ -49,7 +58,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
         SESSION_COOKIE_PATH="/",
         # Allowed browser origin for the JSON API. Empty means same-origin
-        # only (local proxy and the old server-rendered pages).
+        # only.
         FRONTEND_ORIGIN=frontend_origin,
         PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
         # Five failed sign-ins lock that username for 15 minutes.
@@ -67,14 +76,10 @@ def create_app(test_config=None):
     db.init_app(app)
     errors.init_app(app)
     security.init_app(app)
-    app.register_blueprint(auth_bp)
     app.register_blueprint(health_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(store_bp)
-    app.register_blueprint(ui_bp)
-
-    # Templates call csrf_token() to put a hidden token in each form.
-    app.jinja_env.globals["csrf_token"] = security.get_csrf_token
+    app.register_blueprint(captcha_bp)
 
     with app.app_context():
         db.init_db()

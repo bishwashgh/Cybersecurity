@@ -3,8 +3,8 @@ import { api, apiUrl } from "../lib/api.js";
 
 const KINDS = [
     { kind: "text", label: "Text code" },
-    { kind: "image", label: "Pick image" },
-    { kind: "swipe", label: "Swipe puzzle" },
+    { kind: "image", label: "Shapes" },
+    { kind: "swipe", label: "Swipe" },
 ];
 const CHOICES = ["A", "B", "C", "D"];
 
@@ -125,9 +125,9 @@ const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
             <legend className="sr-only">CAPTCHA verification</legend>
 
             <div className="captcha-head">
-                <span className="captcha-title" aria-hidden="true">CAPTCHA Verification</span>
+                <span className="captcha-title" aria-hidden="true">Human check</span>
                 <span className={"captcha-badge" + (ready ? " is-ready" : "")}>
-                    {ready ? "\u2713 Ready" : "Required"}
+                    {ready ? "Ready" : "Required"}
                 </span>
             </div>
 

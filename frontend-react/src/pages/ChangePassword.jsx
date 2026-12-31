@@ -79,7 +79,6 @@ export default function ChangePassword() {
     return (
         <section className="auth-card" aria-labelledby="change-title">
             <header className="card-head">
-                <p className="eyebrow">Account security</p>
                 <h1 id="change-title">Change password</h1>
                 <p className="intro">
                     Signed in as <strong>{username}</strong>. Enter your current password, then choose a new one.

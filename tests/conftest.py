@@ -2,11 +2,10 @@
 
 The real CAPTCHA uses a random code. Tests replace the generator with a known
 code so they can submit correct and wrong answers on purpose. The code is
-still never placed in the page, JSON or cookie by the application.
+still never placed in JSON or cookie by the application.
 """
 
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -29,9 +28,6 @@ TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
     "postgresql://postgres:postgres@localhost:5432/secure_register_test",
 )
-
-CAPTCHA_TOKEN_RE = re.compile(r'<input[^>]*name="captcha_token"[^>]*value="([^"]+)"')
-CSRF_TOKEN_RE = re.compile(r'<input[^>]*name="csrf_token"[^>]*value="([^"]+)"')
 
 
 def reset_database(url):
@@ -82,81 +78,82 @@ def client(app):
     return app.test_client()
 
 
-def fetch_registration_form(client):
-    """GET /register and return (response, captcha_token, csrf_token)."""
+def get_csrf(client):
+    """Return this session's CSRF token from the JSON API."""
 
-    response = client.get("/register")
-    html = response.get_data(as_text=True)
-    captcha_match = CAPTCHA_TOKEN_RE.search(html)
-    csrf_match = CSRF_TOKEN_RE.search(html)
-    assert captcha_match is not None, "CAPTCHA hidden field is missing"
-    assert csrf_match is not None, "CSRF hidden field is missing"
-    return response, captcha_match.group(1), csrf_match.group(1)
+    response = client.get("/api/csrf")
+    assert response.status_code == 200
+    token = response.get_json()["csrfToken"]
+    assert token
+    return token
 
 
-def submit_registration(
+def post_json(client, path, payload, csrf=None):
+    """Send a JSON POST, with the CSRF header when a token is given."""
+
+    headers = {"Accept": "application/json"}
+    if csrf is not None:
+        headers["X-CSRF-Token"] = csrf
+    return client.post(path, headers=headers, json=payload)
+
+
+def new_captcha(client, csrf, kind="text", previous_token=None):
+    """Create a CAPTCHA through the API and return its public payload."""
+
+    response = post_json(
+        client,
+        "/api/captcha/new",
+        {"kind": kind, "previous_token": previous_token},
+        csrf,
+    )
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return response.get_json()
+
+
+def register(
     client,
-    *,
-    captcha_token,
-    csrf_token,
     username="alice",
     password="Correct-Horse-42",
     confirm_password=None,
     captcha_answer=TEST_CAPTCHA_CODE,
 ):
-    """POST the registration form with sensible defaults for each field."""
+    """Register an account through the JSON API. This does not sign in."""
 
     if confirm_password is None:
         confirm_password = password
-    return client.post(
-        "/register",
-        data={
-            "csrf_token": csrf_token,
+    csrf = get_csrf(client)
+    captcha = new_captcha(client, csrf, "text")
+    return post_json(
+        client,
+        "/api/register",
+        {
             "username": username,
             "password": password,
             "confirm_password": confirm_password,
-            "captcha_token": captcha_token,
+            "captcha_token": captcha["token"],
             "captcha_answer": captcha_answer,
         },
+        csrf,
     )
-
-
-def fetch_csrf(client, path="/login"):
-    """GET a page and return (response, csrf_token)."""
-
-    response = client.get(path)
-    match = CSRF_TOKEN_RE.search(response.get_data(as_text=True))
-    assert match is not None, f"CSRF field is missing on {path}"
-    return response, match.group(1)
 
 
 def create_account(client, username="alice", password="Correct-Horse-42"):
-    """Register an account through the real form. This does not sign in."""
+    """Register an account through the JSON API and assert that it worked."""
 
-    _response, captcha_token, csrf_token = fetch_registration_form(client)
-    response = submit_registration(
-        client,
-        captcha_token=captcha_token,
-        csrf_token=csrf_token,
-        username=username,
-        password=password,
-    )
-    assert response.status_code == 302
+    response = register(client, username=username, password=password)
+    assert response.status_code == 201, response.get_data(as_text=True)
     return response
 
 
 def login(client, username="alice", password="Correct-Horse-42"):
-    """Sign in through the real form and assert that it worked."""
+    """Sign in through the JSON API and assert that it worked."""
 
-    _page, csrf = fetch_csrf(client, "/login")
-    response = client.post(
-        "/login",
-        data={
-            "csrf_token": csrf,
-            "username": username,
-            "password": password,
-        },
+    csrf = get_csrf(client)
+    response = post_json(
+        client,
+        "/api/login",
+        {"username": username, "password": password},
+        csrf,
     )
-    assert response.status_code == 302
-    assert response.headers["Location"].endswith("/account")
+    assert response.status_code == 200, response.get_data(as_text=True)
     return response

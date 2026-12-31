@@ -7,10 +7,11 @@ import pytest
 from app.db import get_db, init_db
 from app.passwords import hash_password, verify_password
 from conftest import (
-    CSRF_TOKEN_RE,
+    create_account,
     database_text,
-    fetch_registration_form,
-    submit_registration,
+    get_csrf,
+    login,
+    post_json,
 )
 
 # All six are strong passwords under our own strength rules.
@@ -29,61 +30,6 @@ WRONG_PASSWORD = "Wrong-Current-99"
 REUSE_MESSAGE = "Choose a password you have not used in your last 5 passwords."
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-def create_account(client, username="alice", password=PASSWORD):
-    """Register an account through the real form. This does not sign in."""
-
-    _response, captcha_token, csrf_token = fetch_registration_form(client)
-    response = submit_registration(
-        client,
-        captcha_token=captcha_token,
-        csrf_token=csrf_token,
-        username=username,
-        password=password,
-    )
-    assert response.status_code == 302
-
-
-def fetch_csrf(client, path="/login"):
-    """GET a page and return (response, csrf_token)."""
-
-    response = client.get(path)
-    match = CSRF_TOKEN_RE.search(response.get_data(as_text=True))
-    assert match is not None, f"CSRF field is missing on {path}"
-    return response, match.group(1)
-
-
-def submit_login(client, *, csrf_token, username="alice", password=PASSWORD):
-    """POST the sign-in form."""
-
-    return client.post(
-        "/login",
-        data={
-            "csrf_token": csrf_token,
-            "username": username,
-            "password": password,
-        },
-    )
-
-
-def login(client, username="alice", password=PASSWORD):
-    """Sign in and assert that it worked."""
-
-    _page, csrf = fetch_csrf(client, "/login")
-    response = submit_login(
-        client, csrf_token=csrf, username=username, password=password
-    )
-    assert response.status_code == 302
-    assert response.headers["Location"].endswith("/account")
-
-
-def fetch_change_form(client):
-    return fetch_csrf(client, "/account/change-password")
-
-
 def submit_change(
     client,
     *,
@@ -92,18 +38,19 @@ def submit_change(
     new_password=NEW_PASSWORD,
     confirm_password=None,
 ):
-    """POST the password change form."""
+    """POST the password change JSON body."""
 
     if confirm_password is None:
         confirm_password = new_password
-    return client.post(
-        "/account/change-password",
-        data={
-            "csrf_token": csrf_token,
+    return post_json(
+        client,
+        "/api/change-password",
+        {
             "current_password": current_password,
             "new_password": new_password,
             "confirm_password": confirm_password,
         },
+        csrf_token,
     )
 
 
@@ -154,6 +101,7 @@ def set_password_history(app, username, passwords):
 # History storage
 # ---------------------------------------------------------------------------
 
+
 def test_registration_adds_current_password_hash_to_history(app, client):
     create_account(client)
 
@@ -197,62 +145,27 @@ def test_deleting_user_removes_password_history(app, client):
 
 
 # ---------------------------------------------------------------------------
-# The form
+# Sign-in requirement
 # ---------------------------------------------------------------------------
 
-def test_change_password_page_requires_login(client):
-    response = client.get("/account/change-password")
 
-    assert response.status_code == 302
-    assert response.headers["Location"].endswith("/login")
+def test_change_password_requires_login(client):
+    csrf = get_csrf(client)
+    response = submit_change(client, csrf_token=csrf)
 
-
-def test_account_page_links_to_change_password(client):
-    create_account(client)
-    login(client)
-
-    page = client.get("/account")
-    html = page.get_data(as_text=True)
-
-    assert page.status_code == 200
-    assert 'href="/account/change-password"' in html
-    assert "Change password" in html
-
-
-def test_change_password_page_has_fields_and_strength_feedback(client):
-    create_account(client)
-    login(client)
-
-    response, csrf = fetch_change_form(client)
-    html = response.get_data(as_text=True)
-
-    assert response.status_code == 200
-    for field in ("current_password", "new_password", "confirm_password", "csrf_token"):
-        assert f'name="{field}"' in html
-    assert csrf in html
-    for element_id in (
-        "password-strength",
-        "strength-fill",
-        "strength-label",
-        "strength-tips",
-        "password-config",
-    ):
-        assert f'id="{element_id}"' in html
-    assert "data-password-strength-input" in html
-    assert 'data-username="alice"' in html
-    assert "js/password-strength.js" in html
-    assert "last 5 passwords" in html
-    assert PASSWORD not in html
+    assert response.status_code == 401
+    assert "Sign in" in response.get_json()["error"]
 
 
 # ---------------------------------------------------------------------------
 # Validation and CSRF
 # ---------------------------------------------------------------------------
 
+
 def test_empty_change_fields_show_messages(app, client):
     create_account(client)
     login(client)
-    _page, csrf = fetch_change_form(client)
+    csrf = get_csrf(client)
 
     response = submit_change(
         client,
@@ -261,12 +174,12 @@ def test_empty_change_fields_show_messages(app, client):
         new_password="",
         confirm_password="",
     )
-    html = response.get_data(as_text=True)
+    errors = response.get_json()["errors"]
 
-    assert response.status_code == 200
-    assert "Enter your current password." in html
-    assert "Enter a new password." in html
-    assert "Enter your new password again." in html
+    assert response.status_code == 422
+    assert errors["current_password"] == "Enter your current password."
+    assert errors["new_password"] == "Enter a new password."
+    assert errors["confirm_password"] == "Enter your new password again."
     assert len(history_rows(app)) == 1
 
 
@@ -287,16 +200,14 @@ def test_weak_or_short_new_password_is_rejected(
     create_account(client)
     login(client)
     old_hash = user_row(app)["password_hash"]
-    _page, csrf = fetch_change_form(client)
+    csrf = get_csrf(client)
 
-    response = submit_change(
-        client, csrf_token=csrf, new_password=new_password
-    )
-    html = response.get_data(as_text=True)
+    response = submit_change(client, csrf_token=csrf, new_password=new_password)
+    body = response.get_data(as_text=True)
 
-    assert response.status_code == 200
-    assert expected_message in html
-    assert new_password not in html
+    assert response.status_code == 422
+    assert expected_message in response.get_json()["errors"]["new_password"]
+    assert new_password not in body
     assert user_row(app)["password_hash"] == old_hash
     assert len(history_rows(app)) == 1
 
@@ -305,7 +216,7 @@ def test_mismatched_new_passwords_are_rejected(app, client):
     create_account(client)
     login(client)
     old_hash = user_row(app)["password_hash"]
-    _page, csrf = fetch_change_form(client)
+    csrf = get_csrf(client)
 
     response = submit_change(
         client,
@@ -313,11 +224,11 @@ def test_mismatched_new_passwords_are_rejected(app, client):
         new_password=NEW_PASSWORD,
         confirm_password="Silver-River-85",
     )
-    html = response.get_data(as_text=True)
+    body = response.get_data(as_text=True)
 
-    assert response.status_code == 200
-    assert "The passwords do not match." in html
-    assert NEW_PASSWORD not in html
+    assert response.status_code == 422
+    assert "The passwords do not match." in response.get_json()["errors"]["confirm_password"]
+    assert NEW_PASSWORD not in body
     assert user_row(app)["password_hash"] == old_hash
     assert len(history_rows(app)) == 1
 
@@ -326,7 +237,7 @@ def test_wrong_current_password_is_rejected_and_not_reflected(app, client):
     create_account(client)
     login(client)
     old_hash = user_row(app)["password_hash"]
-    _page, csrf = fetch_change_form(client)
+    csrf = get_csrf(client)
 
     response = submit_change(
         client,
@@ -334,12 +245,12 @@ def test_wrong_current_password_is_rejected_and_not_reflected(app, client):
         current_password=WRONG_PASSWORD,
         new_password=NEW_PASSWORD,
     )
-    html = response.get_data(as_text=True)
+    body = response.get_data(as_text=True)
 
-    assert response.status_code == 200
-    assert "Your current password is not correct." in html
-    assert WRONG_PASSWORD not in html
-    assert NEW_PASSWORD not in html
+    assert response.status_code == 422
+    assert "Your current password is not correct." in response.get_json()["errors"]["current_password"]
+    assert WRONG_PASSWORD not in body
+    assert NEW_PASSWORD not in body
     assert user_row(app)["password_hash"] == old_hash
     assert len(history_rows(app)) == 1
 
@@ -352,7 +263,7 @@ def test_change_password_needs_valid_csrf(app, client):
     response = submit_change(client, csrf_token="not-the-session-token")
 
     assert response.status_code == 400
-    assert "session has expired" in response.get_data(as_text=True)
+    assert "session has expired" in response.get_json()["error"]
     assert user_row(app)["password_hash"] == old_hash
     assert len(history_rows(app)) == 1
 
@@ -361,20 +272,20 @@ def test_change_password_needs_valid_csrf(app, client):
 # Successful change and the reuse rule
 # ---------------------------------------------------------------------------
 
+
 def test_successful_change_updates_hash_history_and_login(app, client):
     create_account(client)
     login(client)
     old_hash = user_row(app)["password_hash"]
-    _page, csrf = fetch_change_form(client)
+    csrf = get_csrf(client)
 
     response = submit_change(client, csrf_token=csrf)
 
-    assert response.status_code == 302
-    assert response.headers["Location"].endswith("/account")
+    assert response.status_code == 200
+    assert "Password changed." in response.get_json()["message"]
 
-    page = client.get("/account")
-    html = page.get_data(as_text=True)
-    assert "Password changed." in html
+    account = client.get("/api/account")
+    assert account.status_code == 200
 
     user = user_row(app)
     history = history_rows(app)
@@ -390,27 +301,28 @@ def test_successful_change_updates_hash_history_and_login(app, client):
     assert NEW_PASSWORD not in stored_text
 
     # Log out, then check that only the new password works.
-    match = CSRF_TOKEN_RE.search(html)
-    assert match is not None
-    logout = client.post("/logout", data={"csrf_token": match.group(1)})
-    assert logout.status_code == 302
-    _login_page, login_csrf = fetch_csrf(client, "/login")
-    old_login = submit_login(client, csrf_token=login_csrf, password=PASSWORD)
-    assert old_login.status_code == 200
-    assert "Incorrect username or password." in old_login.get_data(as_text=True)
-    new_login = submit_login(
-        client, csrf_token=login_csrf, password=NEW_PASSWORD
+    csrf = get_csrf(client)
+    logout = post_json(client, "/api/logout", {}, csrf)
+    assert logout.status_code == 200
+    csrf = get_csrf(client)
+    old_login = post_json(
+        client, "/api/login", {"username": "alice", "password": PASSWORD}, csrf
     )
-    assert new_login.status_code == 302
-    account = client.get("/account")
-    assert "You are signed in as" in account.get_data(as_text=True)
+    assert old_login.status_code == 401
+    assert "Incorrect username or password." in old_login.get_json()["error"]
+    new_login = post_json(
+        client, "/api/login", {"username": "alice", "password": NEW_PASSWORD}, csrf
+    )
+    assert new_login.status_code == 200
+    account = client.get("/api/account")
+    assert account.get_json()["username"] == "alice"
 
 
 def test_cannot_reuse_current_password(app, client):
     create_account(client)
     login(client)
     old_hash = user_row(app)["password_hash"]
-    _page, csrf = fetch_change_form(client)
+    csrf = get_csrf(client)
 
     response = submit_change(
         client,
@@ -419,11 +331,11 @@ def test_cannot_reuse_current_password(app, client):
         new_password=PASSWORD,
         confirm_password=PASSWORD,
     )
-    html = response.get_data(as_text=True)
+    body = response.get_data(as_text=True)
 
-    assert response.status_code == 200
-    assert REUSE_MESSAGE in html
-    assert PASSWORD not in html
+    assert response.status_code == 422
+    assert REUSE_MESSAGE in response.get_json()["errors"]["new_password"]
+    assert PASSWORD not in body
     assert user_row(app)["password_hash"] == old_hash
     assert len(history_rows(app)) == 1
 
@@ -431,21 +343,21 @@ def test_cannot_reuse_current_password(app, client):
 def test_cannot_reuse_previous_password(app, client):
     create_account(client)
     login(client)
-    _page, csrf = fetch_change_form(client)
+    csrf = get_csrf(client)
     first = submit_change(
         client, csrf_token=csrf, current_password=PASSWORD, new_password=NEW_PASSWORD
     )
-    assert first.status_code == 302
+    assert first.status_code == 200
 
     # The session stays signed in, so the same CSRF token still works.
     second = submit_change(
         client, csrf_token=csrf, current_password=NEW_PASSWORD, new_password=PASSWORD
     )
-    html = second.get_data(as_text=True)
+    body = second.get_data(as_text=True)
 
-    assert second.status_code == 200
-    assert REUSE_MESSAGE in html
-    assert PASSWORD not in html
+    assert second.status_code == 422
+    assert REUSE_MESSAGE in second.get_json()["errors"]["new_password"]
+    assert PASSWORD not in body
     assert verify_password(user_row(app)["password_hash"], NEW_PASSWORD)
     assert len(history_rows(app)) == 2
 
@@ -455,7 +367,7 @@ def test_all_last_five_passwords_are_blocked_then_oldest_is_allowed(app, client)
     five = PASSWORDS[:5]
     set_password_history(app, "alice", five)
     login(client, password=five[-1])
-    _page, csrf = fetch_change_form(client)
+    csrf = get_csrf(client)
 
     # Every one of the stored 5 passwords is refused.
     for old_password in five:
@@ -465,10 +377,10 @@ def test_all_last_five_passwords_are_blocked_then_oldest_is_allowed(app, client)
             current_password=five[-1],
             new_password=old_password,
         )
-        html = response.get_data(as_text=True)
-        assert response.status_code == 200
-        assert REUSE_MESSAGE in html
-        assert old_password not in html
+        body = response.get_data(as_text=True)
+        assert response.status_code == 422
+        assert REUSE_MESSAGE in response.get_json()["errors"]["new_password"]
+        assert old_password not in body
 
     assert verify_password(user_row(app)["password_hash"], five[-1])
     assert len(history_rows(app)) == 5
@@ -478,7 +390,7 @@ def test_all_last_five_passwords_are_blocked_then_oldest_is_allowed(app, client)
     accepted = submit_change(
         client, csrf_token=csrf, current_password=five[-1], new_password=sixth
     )
-    assert accepted.status_code == 302
+    assert accepted.status_code == 200
     history = history_rows(app)
     assert len(history) == 5
     assert history[0]["password_hash"] == user_row(app)["password_hash"]
@@ -489,7 +401,7 @@ def test_all_last_five_passwords_are_blocked_then_oldest_is_allowed(app, client)
     reused_oldest = submit_change(
         client, csrf_token=csrf, current_password=sixth, new_password=five[0]
     )
-    assert reused_oldest.status_code == 302
+    assert reused_oldest.status_code == 200
     history = history_rows(app)
     assert len(history) == 5
     assert history[0]["password_hash"] == user_row(app)["password_hash"]
@@ -504,13 +416,13 @@ def test_old_account_without_history_still_works_and_keeps_old_password(app, cli
         connection.execute("DELETE FROM password_history")
         connection.commit()
     login(client)
-    _page, csrf = fetch_change_form(client)
+    csrf = get_csrf(client)
 
     response = submit_change(
         client, csrf_token=csrf, current_password=PASSWORD, new_password=NEW_PASSWORD
     )
 
-    assert response.status_code == 302
+    assert response.status_code == 200
     history = history_rows(app)
     assert len(history) == 2
     assert history[0]["password_hash"] == user_row(app)["password_hash"]
@@ -522,7 +434,7 @@ def test_history_is_kept_per_user(app, client):
     create_account(client, username="alice", password=PASSWORD)
     create_account(client, username="bob", password=NEW_PASSWORD)
     login(client, username="alice", password=PASSWORD)
-    _page, csrf = fetch_change_form(client)
+    csrf = get_csrf(client)
 
     response = submit_change(
         client,
@@ -531,7 +443,7 @@ def test_history_is_kept_per_user(app, client):
         new_password=LATER_PASSWORD,
     )
 
-    assert response.status_code == 302
+    assert response.status_code == 200
     alice_history = history_rows(app, "alice")
     bob_history = history_rows(app, "bob")
     assert len(alice_history) == 2
@@ -543,7 +455,7 @@ def test_history_is_kept_per_user(app, client):
 def test_change_password_does_not_log_passwords(app, client, caplog):
     create_account(client)
     login(client)
-    _page, csrf = fetch_change_form(client)
+    csrf = get_csrf(client)
 
     with caplog.at_level(logging.DEBUG):
         wrong = submit_change(
@@ -552,14 +464,14 @@ def test_change_password_does_not_log_passwords(app, client, caplog):
             current_password=WRONG_PASSWORD,
             new_password=NEW_PASSWORD,
         )
-        assert wrong.status_code == 200
+        assert wrong.status_code == 422
         good = submit_change(
             client,
             csrf_token=csrf,
             current_password=PASSWORD,
             new_password=NEW_PASSWORD,
         )
-        assert good.status_code == 302
+        assert good.status_code == 200
 
     for secret in (PASSWORD, NEW_PASSWORD, WRONG_PASSWORD):
         assert secret not in caplog.text

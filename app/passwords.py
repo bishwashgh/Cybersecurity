@@ -6,6 +6,8 @@ The library makes a new random salt for each password and stores the salt and
 the settings inside the returned text. The plain password is never stored.
 """
 
+import threading
+
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
@@ -48,6 +50,23 @@ def verify_password(password_hash, password):
         return _HASHER.verify(password_hash, password)
     except (InvalidHashError, VerificationError, VerifyMismatchError):
         return False
+
+
+# Made on the first wrong-username sign-in, not at start-up, so the web
+# service boots quickly. A real Argon2id hash keeps the reply time equal.
+_dummy_hash = None
+_dummy_lock = threading.Lock()
+
+
+def verify_dummy_password(password):
+    """Check a password against a dummy hash to hide unknown usernames."""
+
+    global _dummy_hash
+    if _dummy_hash is None:
+        with _dummy_lock:
+            if _dummy_hash is None:
+                _dummy_hash = hash_password("Not-A-Real-Password-7x!")
+    return verify_password(_dummy_hash, password)
 
 
 def needs_rehash(password_hash):

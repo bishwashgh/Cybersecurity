@@ -6,7 +6,7 @@ import pyotp
 
 from app import mfa
 from app.db import get_db
-from conftest import database_text, fetch_csrf
+from conftest import database_text
 from test_api import PASSWORD, get_csrf, login, post_json, register
 
 
@@ -336,7 +336,7 @@ def test_mfa_disable_needs_password_and_code(client, app, monkeypatch):
     assert row["mfa_secret"] is None
 
 
-def test_old_login_page_does_not_skip_mfa(client, app, monkeypatch):
+def test_mfa_cannot_be_skipped_without_authenticator_code(client, app, monkeypatch):
     register(client)
     login(client)
     csrf = get_csrf(client)
@@ -345,16 +345,20 @@ def test_old_login_page_does_not_skip_mfa(client, app, monkeypatch):
     monkeypatch.setattr(time, "time", lambda: now)
     enable_mfa(client, csrf, now)
 
+    # The removed old form page must not accept a password-only sign-in.
     other = app.test_client()
-    _page, form_csrf = fetch_csrf(other, "/login")
-    response = other.post(
+    assert other.post(
         "/login",
-        data={
-            "csrf_token": form_csrf,
-            "username": "alice",
-            "password": PASSWORD,
-        },
+        data={"username": "alice", "password": PASSWORD},
+    ).status_code == 404
+
+    other_csrf = get_csrf(other)
+    response = post_json(
+        other,
+        "/api/login",
+        {"username": "alice", "password": PASSWORD},
+        other_csrf,
     )
     assert response.status_code == 200
-    assert "uses an authenticator code" in response.get_data(as_text=True)
-    assert other.get("/account").status_code == 302
+    assert response.get_json()["mfaRequired"] is True
+    assert other.get("/api/account").status_code == 401

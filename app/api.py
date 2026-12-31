@@ -37,7 +37,12 @@ from .login_lock import (
     max_failed_attempts,
     record_failed_attempt,
 )
-from .passwords import hash_password, needs_rehash, verify_password
+from .passwords import (
+    hash_password,
+    needs_rehash,
+    verify_dummy_password,
+    verify_password,
+)
 from .password_history import (
     is_recent_password,
     record_password_change,
@@ -58,11 +63,6 @@ api_bp = Blueprint("api", __name__, url_prefix="/api")
 
 INVALID_LOGIN_MESSAGE = "Incorrect username or password."
 SESSION_EXPIRED_MESSAGE = "Your session has expired. Reload the page and try again."
-
-# A real Argon2id hash used when the username does not exist, so the reply
-# time does not show whether an account exists.
-_DUMMY_PASSWORD_HASH = hash_password("Not-A-Real-Password-7x!")
-
 
 def _secret_key():
     return current_app.config["SECRET_KEY"]
@@ -354,7 +354,7 @@ def login():
     if len(password) > MAX_PASSWORD_LENGTH:
         password_ok = False
     elif user is None:
-        verify_password(_DUMMY_PASSWORD_HASH, password)
+        verify_dummy_password(password)
         password_ok = False
     else:
         password_ok = verify_password(user["password_hash"], password)

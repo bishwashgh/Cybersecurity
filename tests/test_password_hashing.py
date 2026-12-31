@@ -16,7 +16,7 @@ from app.passwords import (
     needs_rehash,
     verify_password,
 )
-from conftest import fetch_registration_form, submit_registration
+from conftest import register
 
 PASSWORD = "Correct-Horse-42"
 
@@ -133,13 +133,9 @@ def test_old_or_weak_settings_need_a_rehash():
 # ---------------------------------------------------------------------------
 
 def test_registration_stores_an_argon2id_hash(app, client):
-    _response, token, csrf = fetch_registration_form(client)
+    response = register(client, password=PASSWORD)
 
-    response = submit_registration(
-        client, captcha_token=token, csrf_token=csrf, password=PASSWORD
-    )
-
-    assert response.status_code == 302
+    assert response.status_code == 201
     with app.app_context():
         row = get_db().execute(
             "SELECT password_hash FROM users WHERE username = %s", ("alice",)

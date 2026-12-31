@@ -3,8 +3,8 @@
 # services:
 #   1. secure-register-db        - PostgreSQL database
 #   2. secure-register           - Python web service: JSON API at /api/*,
-#                                  CAPTCHA images at /captcha/*, health at
-#                                  /health and the old server-rendered pages
+#                                  CAPTCHA images at /captcha/* and health
+#                                  at /health. It serves no HTML UI.
 #   3. secure-register-frontend  - React static site. Serves the built React
 #                                  files from the CDN and rewrites /api/* and
 #                                  /captcha/* to the Python service. Open this
@@ -24,7 +24,7 @@ databases:
     region: oregon
 
 services:
-  # Python service: JSON API, CAPTCHA images, health check and old pages.
+  # Python service: JSON API, CAPTCHA images and health check only.
   - type: web
     name: secure-register
     runtime: python

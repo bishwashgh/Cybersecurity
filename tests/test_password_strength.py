@@ -1,8 +1,5 @@
 """Tests for Feature 2: password strength rules, tips and server rejection."""
 
-import json
-import re
-
 import pytest
 
 from app.db import get_db
@@ -12,12 +9,7 @@ from app.password_strength import (
     find_repeated_run,
     find_sequential_run,
 )
-from conftest import fetch_registration_form, submit_registration
-
-PASSWORD_CONFIG_RE = re.compile(
-    r'<script id="password-config" type="application/json">(.*?)</script>',
-    re.DOTALL,
-)
+from conftest import register
 
 
 def user_rows(app):
@@ -95,21 +87,14 @@ def test_common_password_has_a_clear_tip():
 def test_weak_passwords_are_rejected_on_the_server(
     app, client, username, password, expected_tip
 ):
-    _response, token, csrf = fetch_registration_form(client)
+    response = register(client, username=username, password=password)
+    body = response.get_data(as_text=True)
+    error = response.get_json()["errors"]["password"]
 
-    response = submit_registration(
-        client,
-        captcha_token=token,
-        csrf_token=csrf,
-        username=username,
-        password=password,
-    )
-    html = response.get_data(as_text=True)
-
-    assert response.status_code == 200
-    assert "This password is too weak." in html
-    assert expected_tip in html
-    assert password not in html
+    assert response.status_code == 422
+    assert "This password is too weak." in error
+    assert expected_tip in error
+    assert password not in body
     assert user_rows(app) == []
 
 
@@ -118,40 +103,19 @@ def test_weak_passwords_are_rejected_on_the_server(
     ["Sunflower9", "Correct-Horse-42"],
 )
 def test_medium_and_strong_passwords_are_accepted(app, client, password):
-    _response, token, csrf = fetch_registration_form(client)
+    response = register(client, username="alice", password=password)
 
-    response = submit_registration(
-        client,
-        captcha_token=token,
-        csrf_token=csrf,
-        username="alice",
-        password=password,
-    )
-
-    assert response.status_code == 302
+    assert response.status_code == 201
     assert len(user_rows(app)) == 1
 
 
 # ---------------------------------------------------------------------------
-# Live feedback in the page
+# Public configuration for live feedback
 # ---------------------------------------------------------------------------
 
-def test_page_has_live_strength_feedback_elements(client):
-    response, _captcha_token, _csrf = fetch_registration_form(client)
-    html = response.get_data(as_text=True)
 
-    assert 'id="password-strength"' in html
-    assert 'id="strength-fill"' in html
-    assert 'id="strength-label"' in html
-    assert 'id="strength-tips"' in html
-    assert "js/password-strength.js" in html
+def test_config_uses_the_same_common_password_list(client):
+    response = client.get("/api/config")
 
-
-def test_page_config_uses_the_same_common_password_list(client):
-    response, _captcha_token, _csrf = fetch_registration_form(client)
-    html = response.get_data(as_text=True)
-    match = PASSWORD_CONFIG_RE.search(html)
-
-    assert match is not None
-    config = json.loads(match.group(1))
-    assert config["commonPasswords"] == sorted(COMMON_PASSWORDS)
+    assert response.status_code == 200
+    assert response.get_json()["commonPasswords"] == sorted(COMMON_PASSWORDS)

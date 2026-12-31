@@ -38,42 +38,32 @@ messages have one clear style.
 
 ```text
 .
-├── app/                     # The one Flask service: pages, API and database
+├── app/                     # Flask service: JSON API and database only
 │   ├── __init__.py          # Flask application factory and settings
-│   ├── api.py               # JSON API used by the new interface
-│   ├── ui.py                # New interface pages and static files at /app/
-│   ├── auth.py              # Server-rendered pages, CAPTCHA and password change
+│   ├── api.py               # JSON API used by the React site
+│   ├── captcha_routes.py    # CAPTCHA image files at /captcha/*
 │   ├── captcha.py           # Text, image-pick and swipe-puzzle CAPTCHA
 │   ├── db.py                # PostgreSQL connection and table definitions
-│   ├── errors.py            # Friendly pages for HTTP errors
+│   ├── errors.py            # JSON replies for HTTP errors
 │   ├── health.py            # /health check for Render and uptime monitors
 │   ├── login_lock.py        # Failed sign-in counts and temporary locks
+│   ├── mfa.py               # Google Authenticator two-factor sign-in
 │   ├── password_history.py  # Recent password hashes for the reuse rule
 │   ├── passwords.py         # Argon2id password hashing and checking
 │   ├── password_strength.py # Own password strength algorithm
-│   ├── security.py          # CSRF token helpers and security headers
-│   ├── validation.py        # Server-side input rules
-│   ├── static/
-│   │   ├── css/style.css    # Mobile-first styles
-│   │   ├── js/password-strength.js # Live password strength feedback
-│   │   └── js/register.js   # CAPTCHA refresh button
-│   └── templates/
-│       ├── base.html
-│       ├── register.html
-│       ├── registered.html
-│       ├── login.html
-│       ├── account.html
-│       ├── change_password.html
-│       └── error.html
-├── frontend-react/          # React static site, the main site
+│   ├── security.py          # CSRF token helpers, CORS and security headers
+│   ├── store.py             # Products, cart and orders API
+│   ├── security_events.py   # Recent account activity list
+│   └── validation.py        # Server-side input rules
+├── frontend-react/          # React static site, the only user interface
 │   ├── index.html           # Vite page shell
 │   ├── package.json         # React, React Router and Vite
 │   ├── vite.config.js       # Local dev proxy to the Flask service
 │   ├── server.js            # Optional local preview server (not used on Render)
 │   └── src/
 │       ├── main.jsx         # Starts React and the router
-│       ├── App.jsx          # Routes for the six pages
-│       ├── styles.css       # Mobile-first design (same design as /app/)
+│       ├── App.jsx          # Routes for all pages
+│       ├── styles.css       # Mobile-first design
 │       ├── lib/
 │       │   ├── api.js           # JSON calls with the CSRF token
 │       │   ├── passwordStrength.js # Live password strength rules
@@ -83,22 +73,9 @@ messages have one clear style.
 │       │   ├── Captcha.jsx      # Text, image-pick and swipe CAPTCHA widget
 │       │   └── PasswordStrength.jsx # Strength bar and tips
 │       └── pages/           # Home, Register, Registered, Login, Account,
-│                            # ChangePassword
-├── frontend/                # HTML pages at /app/ served by Flask (kept)
-│   ├── static/
-│   │   ├── css/style.css    # Modern mobile-first design
-│   │   └── js/              # api.js, register.js, login.js, account.js,
-│   │                        # change-password.js, password-strength.js
-│   └── templates/
-│       ├── ui_base.html        # Shared header, navigation and footer
-│       ├── ui_home.html        # Landing page with feature cards
-│       ├── ui_register.html    # Form with text, image-pick and swipe CAPTCHA
-│       ├── ui_login.html
-│       ├── ui_registered.html
-│       ├── ui_account.html
-│       └── ui_change_password.html
+│                            # ChangePassword, Store, Cart, Orders
 ├── tests/
-│   ├── conftest.py          # Test app, clean test database and helpers
+│   ├── conftest.py          # Test app, clean test database and API helpers
 │   ├── test_register.py     # Feature 1 tests
 │   ├── test_password_strength.py # Feature 2 tests
 │   ├── test_captcha.py      # Feature 3 tests (text CAPTCHA)
@@ -107,10 +84,10 @@ messages have one clear style.
 │   ├── test_login.py        # Feature 5 tests
 │   ├── test_password_change.py   # Feature 6 tests
 │   ├── test_security.py     # Feature 7 tests
-│   ├── test_interface.py    # Feature 8 tests
+│   ├── test_errors.py       # JSON error reply tests
 │   ├── test_health.py       # Health check endpoint tests
 │   ├── test_api.py          # JSON API tests
-│   └── test_frontend.py     # New interface pages, links and static file tests
+│   └── test_frontend.py     # Backend has no UI; React site file checks
 ├── requirements.txt
 ├── pytest.ini
 ├── render.yaml              # Render Blueprint for cloud deployment
@@ -141,9 +118,9 @@ python run.py
 ```
 
 The Flask service creates its tables on start. It runs on port 5000 and
-serves the JSON API at `/api/*`, the CAPTCHA images at `/captcha/*`, the
-health check at `/health`, the HTML pages at `/app/` and the old
-server-rendered pages at `/register` and the other old paths.
+serves the JSON API at `/api/*`, the CAPTCHA images at `/captcha/*` and the
+health check at `/health`. It serves no HTML pages. Only the React site is
+the user interface.
 
 To run the React frontend locally, keep the Flask service running and open
 a second terminal:
@@ -166,8 +143,8 @@ PORT=3001 BACKEND_URL=http://127.0.0.1:5000 node server.js
 
 Then open <http://127.0.0.1:3001/>. `server.js` is only for local preview.
 On Render the frontend is a static site. It calls the Python API at
-`VITE_API_URL`. The Flask pages at
-<http://127.0.0.1:5000/app/> still work for comparison.
+`VITE_API_URL`. The Flask service URL shows no site. API and CAPTCHA
+addresses return JSON or images.
 
 For a non-default configuration, set these environment variables:
 
@@ -209,7 +186,7 @@ This project has a Render Blueprint file, `render.yaml`. The blueprint creates
 | Service | Type | Purpose |
 | --- | --- | --- |
 | `secure-register-db` | PostgreSQL database | Stores users, CAPTCHAs, lockout counts and password history. |
-| `secure-register` | Python web service | JSON API at `/api/*`, CAPTCHA images at `/captcha/*`, `/health` and the old server-rendered pages. |
+| `secure-register` | Python web service | JSON API at `/api/*`, CAPTCHA images at `/captcha/*` and `/health`. It serves no HTML UI. |
 | `secure-register-frontend` | Static site | React site. Serves the built files from the CDN and calls the Python API at `VITE_API_URL`. |
 
 1. Push this folder to a GitHub repository.
@@ -627,11 +604,11 @@ PostgreSQL database still has its own expiry date.
    the same UPDATE as the new hash. The current session gets the new number.
    Other sessions still hold the old number and are sent to `/login`.
    Older databases get the column added on start.
-6. **Security headers** (`app/security.py`): every reply, including static
-   files and error pages, sends:
+6. **Security headers** (`app/security.py`): every reply, including error
+   replies, sends:
    - `Content-Security-Policy`: scripts, styles and images can load only from
-     this site; no inline script or style, no plugins, no framing by other
-     sites.
+     the same origin; no inline script or style, no plugins, no framing by
+     other sites.
    - `X-Content-Type-Options: nosniff`
    - `X-Frame-Options: DENY`
    - `Referrer-Policy: no-referrer`
@@ -677,23 +654,20 @@ PostgreSQL database still has its own expiry date.
 
 ## What Step 8 does
 
-1. **Friendly error pages** (`app/errors.py`, `app/templates/error.html`):
-   HTTP 400, 404, 405, 413, 429 and 500 errors now use the same card, styles
-   and header as the normal pages. Each page has one short title, one clear
-   message and a **Go to the start page** button. A specific message from a
-   route is kept. For example, a bad logout form shows “Your session has
-   expired. Reload the account page and try again.” Internal error details are
-   not shown.
-2. **Skip link:** every page starts with a hidden **Skip to main content**
-   link. It appears when a keyboard user presses Tab, so they can move past
-   the top bar. The main area has `id="main-content"` for the link.
+1. **JSON error replies** (`app/errors.py`): HTTP 400, 404, 405, 413, 429 and
+   500 errors return a short JSON body with an `error` message. A specific
+   message from a route is kept. Internal error details are not shown. The
+   React site shows these messages in its own layout.
+2. **Skip link:** every React page starts with a hidden **Skip to main
+   content** link. It appears when a keyboard user presses Tab, so they can
+   move past the top bar. The main area has `id="main-content"` for the link.
 3. **Error-message review:** form messages say what is wrong and what to do
    next. Messages for a field stay next to that field, and messages for the
-   whole form sit at the top of the card. Field errors are linked with
+   whole form sit at the top of the form. Field errors are linked with
    `aria-describedby` and marked with `aria-invalid`.
 4. **Small layout checks:** all pages use the mobile viewport setting. Buttons,
-   links and fields keep a minimum touch height of 44 pixels. The header,
-   error page and form pages use the same width and spacing.
+   links and fields keep a minimum touch height of 44 pixels. The header and
+   form pages use the same width and spacing.
 
 ## Manual test script for Step 8
 
@@ -748,10 +722,9 @@ PostgreSQL database still has its own expiry date.
 - CAPTCHA tokens are not tied to a session. A token and its answer can be used
   by any client until the token expires. Session binding and rate limiting are
   not in this prototype.
-- The `Content-Security-Policy` forbids inline scripts and styles. The small
-  JSON block that gives the common-password list to the browser is data, not
-  a script, so it is allowed. If a new inline script or style is added later,
-  it must move into a file under `app/static/` first.
+- The `Content-Security-Policy` forbids inline scripts and styles. If a new
+  inline script or style is added later, it must move into a file under
+  `frontend-react/` first.
 - The CAPTCHA font is loaded from a common system path. If none exists, Pillow's
   built-in font is used. For a portable submission, a font file can be bundled
   later.

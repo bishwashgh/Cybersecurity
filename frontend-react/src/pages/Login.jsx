@@ -109,7 +109,6 @@ export default function Login() {
         return (
             <section className="auth-card" aria-labelledby="login-mfa-title">
                 <header className="card-head">
-                    <p className="eyebrow">Step 2 of 2</p>
                     <h1 id="login-mfa-title">Two-factor code</h1>
                     <p className="intro">
                         Open Google Authenticator and enter the 6-digit code for AegisID.
@@ -159,8 +158,7 @@ export default function Login() {
     return (
         <section className="auth-card" aria-labelledby="login-title">
             <header className="card-head">
-                <p className="eyebrow">Welcome back</p>
-                <h1 id="login-title">Sign In</h1>
+                <h1 id="login-title">Sign in</h1>
                 <p className="intro">Use the username and password from your account.</p>
             </header>
 

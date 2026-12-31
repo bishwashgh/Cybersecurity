@@ -79,10 +79,9 @@ export default function Store() {
         <section aria-labelledby="store-title">
             <header className="store-head">
                 <div>
-                    <p className="eyebrow">Small demo shop</p>
-                    <h1 id="store-title">Secure store</h1>
+                    <h1 id="store-title">Store</h1>
                     <p className="intro">
-                        Prices and stock come from the server. Your cart and orders are linked to your account.
+                        Six security products. Prices and stock come from the server, and your cart is linked to your account.
                     </p>
                 </div>
                 <div className="store-head-actions">

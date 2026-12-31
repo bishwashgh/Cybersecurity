@@ -12,9 +12,9 @@ The algorithm uses simple rules that are easy to explain:
 
 The score is 0 to 7. Weak is 0-3 or any blocker. Medium is 4-5. Strong is 6-7.
 
-The same rules are repeated in static/js/password-strength.js for live
-feedback. The server always checks again, so editing the page in the browser
-cannot bypass the rules.
+The same rules are repeated in frontend-react/src/lib/passwordStrength.js for
+live feedback. The server always checks again, so editing the page in the
+browser cannot bypass the rules.
 """
 
 import re

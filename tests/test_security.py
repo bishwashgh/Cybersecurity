@@ -8,8 +8,9 @@ from conftest import (
     TEST_DATABASE_URL,
     TEST_SECRET_KEY,
     create_account,
-    fetch_csrf,
+    get_csrf,
     login,
+    post_json,
 )
 
 PASSWORD = "Correct-Horse-42"
@@ -31,6 +32,7 @@ def cookie_flags(response):
 # Cookie settings and request limits
 # ---------------------------------------------------------------------------
 
+
 def test_default_cookie_and_form_settings(app):
     assert app.config["SESSION_COOKIE_NAME"] == "secure_register_session"
     assert app.config["SESSION_COOKIE_HTTPONLY"] is True
@@ -43,7 +45,7 @@ def test_default_cookie_and_form_settings(app):
 
 
 def test_session_cookie_uses_safe_flags_on_local_http(client):
-    response = client.get("/login")
+    response = client.get("/api/csrf")
     header, flags = cookie_flags(response)
 
     assert "secure_register_session=" in header
@@ -58,7 +60,7 @@ def test_session_cookie_and_hsts_add_secure_flag_in_https_mode(app):
     app.config.update(SESSION_COOKIE_SECURE=True)
     client = app.test_client()
 
-    response = client.get("/login")
+    response = client.get("/api/csrf")
     header, flags = cookie_flags(response)
 
     assert "secure_register_session=" in header
@@ -94,26 +96,12 @@ def test_frontend_origin_uses_cross_site_cookie_and_cors(monkeypatch):
     assert response.headers["Access-Control-Allow-Credentials"] == "true"
 
 
-def test_oversized_form_body_is_rejected(client):
+def test_oversized_request_body_is_rejected(client):
+    csrf = get_csrf(client)
     response = client.post(
-        "/login",
-        data={
-            "csrf_token": "x",
-            "username": "a" * (17 * 1024),
-            "password": "x",
-        },
-    )
-
-    assert response.status_code == 413
-
-
-def test_too_many_form_parts_are_rejected(client):
-    data = {f"field{index}": "x" for index in range(21)}
-    data["csrf_token"] = "x"
-
-    # The part limit is enforced by the multipart form parser.
-    response = client.post(
-        "/login", data=data, content_type="multipart/form-data"
+        "/api/login",
+        headers={"X-CSRF-Token": csrf},
+        json={"username": "a" * (17 * 1024), "password": "x"},
     )
 
     assert response.status_code == 413
@@ -123,8 +111,9 @@ def test_too_many_form_parts_are_rejected(client):
 # Response security headers and caching
 # ---------------------------------------------------------------------------
 
-def test_pages_send_security_headers_and_no_store(client):
-    response = client.get("/login")
+
+def test_api_replies_send_security_headers_and_no_store(client):
+    response = client.get("/api/csrf")
     headers = response.headers
 
     assert headers["X-Content-Type-Options"] == "nosniff"
@@ -152,24 +141,25 @@ def test_pages_send_security_headers_and_no_store(client):
     assert "no-store" in headers["Cache-Control"]
 
 
-def test_static_and_error_responses_still_get_security_headers(client):
+def test_error_responses_still_get_security_headers(client):
     missing = client.get("/no-such-page")
     assert missing.status_code == 404
+    assert missing.mimetype == "application/json"
     assert missing.headers["X-Content-Type-Options"] == "nosniff"
     assert missing.headers["X-Frame-Options"] == "DENY"
     assert "no-store" in missing.headers["Cache-Control"]
 
-    static = client.get("/static/css/style.css")
-    assert static.status_code == 200
-    assert static.headers["X-Content-Type-Options"] == "nosniff"
-    assert "default-src 'self'" in static.headers["Content-Security-Policy"]
+    old_static = client.get("/static/css/style.css")
+    assert old_static.status_code == 404
+    assert old_static.headers["X-Content-Type-Options"] == "nosniff"
+    assert "default-src 'self'" in old_static.headers["Content-Security-Policy"]
 
 
-def test_private_pages_are_not_stored_in_caches(client):
+def test_private_replies_are_not_stored_in_caches(client):
     create_account(client)
     login(client)
 
-    for path in ("/account", "/account/change-password"):
+    for path in ("/api/account", "/api/config"):
         response = client.get(path)
         assert response.status_code == 200
         assert "no-store" in response.headers["Cache-Control"]
@@ -179,35 +169,32 @@ def test_private_pages_are_not_stored_in_caches(client):
 # CSRF token rotation
 # ---------------------------------------------------------------------------
 
+
 def test_csrf_token_rotates_on_login_and_logout(client):
     create_account(client)
-    _page, login_csrf = fetch_csrf(client, "/login")
+    login_csrf = get_csrf(client)
 
-    response = client.post(
-        "/login",
-        data={
-            "csrf_token": login_csrf,
-            "username": "alice",
-            "password": PASSWORD,
-        },
+    response = post_json(
+        client,
+        "/api/login",
+        {"username": "alice", "password": PASSWORD},
+        login_csrf,
     )
-    assert response.status_code == 302
-    _account_page, account_csrf = fetch_csrf(client, "/account")
+    assert response.status_code == 200
+    account_csrf = get_csrf(client)
     assert account_csrf != login_csrf
 
-    logout = client.post("/logout", data={"csrf_token": account_csrf})
-    assert logout.status_code == 302
-    _login_page, new_login_csrf = fetch_csrf(client, "/login")
+    logout = post_json(client, "/api/logout", {}, account_csrf)
+    assert logout.status_code == 200
+    new_login_csrf = get_csrf(client)
     assert new_login_csrf != account_csrf
 
     # The old token belongs to the ended session and must not work again.
-    old_token = client.post(
-        "/login",
-        data={
-            "csrf_token": account_csrf,
-            "username": "alice",
-            "password": PASSWORD,
-        },
+    old_token = post_json(
+        client,
+        "/api/login",
+        {"username": "alice", "password": PASSWORD},
+        account_csrf,
     )
     assert old_token.status_code == 400
 
@@ -216,28 +203,30 @@ def test_csrf_token_rotates_on_login_and_logout(client):
 # Session invalidation after a password change
 # ---------------------------------------------------------------------------
 
+
 def test_password_change_ends_other_sessions_and_keeps_current_session(app, client):
     create_account(client)
     login(client)
 
     other = app.test_client()
     login(other)
-    assert other.get("/account").status_code == 200
+    assert other.get("/api/account").status_code == 200
 
-    _page, csrf = fetch_csrf(client, "/account/change-password")
-    response = client.post(
-        "/account/change-password",
-        data={
-            "csrf_token": csrf,
+    csrf = get_csrf(client)
+    response = post_json(
+        client,
+        "/api/change-password",
+        {
             "current_password": PASSWORD,
             "new_password": NEW_PASSWORD,
             "confirm_password": NEW_PASSWORD,
         },
+        csrf,
     )
-    assert response.status_code == 302
+    assert response.status_code == 200
 
     # The current session stays signed in with the new version.
-    assert client.get("/account").status_code == 200
+    assert client.get("/api/account").status_code == 200
     with client.session_transaction() as session:
         assert session["session_version"] == 1
     with app.app_context():
@@ -247,10 +236,9 @@ def test_password_change_ends_other_sessions_and_keeps_current_session(app, clie
         ).fetchone()["session_version"]
     assert stored == 1
 
-    # The other session still has version 0 and is sent to sign in.
-    blocked = other.get("/account")
-    assert blocked.status_code == 302
-    assert blocked.headers["Location"].endswith("/login")
+    # The other session still has version 0 and is signed out.
+    blocked = other.get("/api/account")
+    assert blocked.status_code == 401
     with other.session_transaction() as session:
         assert "user_id" not in session
 
@@ -261,10 +249,9 @@ def test_session_with_changed_version_is_rejected(client):
     with client.session_transaction() as session:
         session["session_version"] = 999
 
-    response = client.get("/account")
+    response = client.get("/api/account")
 
-    assert response.status_code == 302
-    assert response.headers["Location"].endswith("/login")
+    assert response.status_code == 401
     with client.session_transaction() as session:
         assert "user_id" not in session
 
@@ -321,6 +308,7 @@ def test_init_db_adds_session_version_to_old_users_table(app):
 # Input limits and SQL-safe token handling
 # ---------------------------------------------------------------------------
 
+
 def test_oversized_current_password_is_rejected_without_changing_hash(app, client):
     create_account(client)
     login(client)
@@ -329,22 +317,23 @@ def test_oversized_current_password_is_rejected_without_changing_hash(app, clien
             "SELECT password_hash FROM users WHERE username_normalized = %s",
             ("alice",),
         ).fetchone()["password_hash"]
-    _page, csrf = fetch_csrf(client, "/account/change-password")
+    csrf = get_csrf(client)
 
-    response = client.post(
-        "/account/change-password",
-        data={
-            "csrf_token": csrf,
+    response = post_json(
+        client,
+        "/api/change-password",
+        {
             "current_password": "x" * 129,
             "new_password": NEW_PASSWORD,
             "confirm_password": NEW_PASSWORD,
         },
+        csrf,
     )
-    html = response.get_data(as_text=True)
+    body = response.get_data(as_text=True)
 
-    assert response.status_code == 200
-    assert "Your current password is not correct." in html
-    assert NEW_PASSWORD not in html
+    assert response.status_code == 422
+    assert "Your current password is not correct." in response.get_json()["errors"]["current_password"]
+    assert NEW_PASSWORD not in body
     with app.app_context():
         after = get_db().execute(
             "SELECT password_hash FROM users WHERE username_normalized = %s",
