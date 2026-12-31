@@ -51,7 +51,7 @@ export default function ChangePassword() {
         });
 
         if (result.ok) {
-            navigate("/account?changed=1");
+            navigate("/profile?changed=1");
             return;
         }
         setBusy(false);
@@ -144,7 +144,7 @@ export default function ChangePassword() {
                 </button>
             </form>
 
-            <p className="switch"><Link to="/account">Back to your account</Link></p>
+            <p className="switch"><Link to="/profile">Back to your profile</Link></p>
         </section>
     );
 }

@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api.js";
+import { useAuth } from "../lib/auth.jsx";
 import { useTitle } from "../lib/useTitle.js";
 import PasswordInput from "../components/PasswordInput.jsx";
 
 export default function Login() {
     useTitle("Sign In | AegisID");
     const navigate = useNavigate();
+    const { refresh } = useAuth();
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [mfaChallenge, setMfaChallenge] = useState("");
@@ -53,7 +55,8 @@ export default function Login() {
                     return;
                 }
                 api.reset();
-                navigate("/account");
+                await refresh();
+                navigate("/profile");
                 return;
             }
             const fieldErrors = (result.data && result.data.errors) || {};
@@ -81,7 +84,8 @@ export default function Login() {
             });
             if (result.ok) {
                 api.reset();
-                navigate("/account");
+                await refresh();
+                navigate("/profile");
                 return;
             }
             const errorText =

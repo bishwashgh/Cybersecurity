@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App.jsx";
+import { AuthProvider } from "./lib/auth.jsx";
 import { apiUrl } from "./lib/api.js";
 import "./styles.css";
 
@@ -11,6 +12,8 @@ fetch(apiUrl("/health"), { mode: "no-cors", cache: "no-store" }).catch(() => {})
 
 createRoot(document.getElementById("root")).render(
     <BrowserRouter>
-        <App />
+        <AuthProvider>
+            <App />
+        </AuthProvider>
     </BrowserRouter>
 );

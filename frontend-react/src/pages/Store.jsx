@@ -137,9 +137,9 @@ export default function Store() {
                 <button
                     type="button"
                     className="button button-ghost button-small"
-                    onClick={() => navigate("/account")}
+                    onClick={() => navigate("/profile")}
                 >
-                    Back to your account
+                    Back to your profile
                 </button>
             </p>
         </section>

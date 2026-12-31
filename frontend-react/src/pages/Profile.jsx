@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api.js";
+import { useAuth } from "../lib/auth.jsx";
 import { useTitle } from "../lib/useTitle.js";
 import PasswordInput from "../components/PasswordInput.jsx";
 
-export default function Account() {
-    useTitle("Your account | AegisID");
+export default function Profile() {
+    useTitle("Your profile | AegisID");
     const navigate = useNavigate();
+    const { setUser } = useAuth();
     const [searchParams, setSearchParams] = useSearchParams();
     const [account, setAccount] = useState(null);
     const [loadingText, setLoadingText] = useState("Loading your account...");
@@ -23,6 +25,7 @@ export default function Account() {
     async function loadAccount(checkChanged) {
         const result = await api.get("/api/account");
         if (result.status === 401) {
+            setUser(null);
             navigate("/login", { replace: true });
             return false;
         }
@@ -54,6 +57,7 @@ export default function Account() {
             return;
         }
         api.reset();
+        setUser(null);
         navigate("/login");
     }
 
@@ -145,7 +149,7 @@ export default function Account() {
     return (
         <section className="auth-card" aria-labelledby="account-title">
             <header className="card-head">
-                <h1 id="account-title">Your account</h1>
+                <h1 id="account-title">Your profile</h1>
                 <p className="intro">Manage your password, two-factor sign-in and recent activity.</p>
             </header>
 
@@ -358,9 +362,6 @@ export default function Account() {
                         >
                             {busy ? "Logging out..." : "Log out"}
                         </button>
-                        <Link className="button button-ghost button-full" to="/register">
-                            Create another account
-                        </Link>
                     </div>
                 </>
             )}

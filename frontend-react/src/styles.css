@@ -175,6 +175,16 @@ a {
     border-color: var(--ink);
 }
 
+button.header-action {
+    font-family: inherit;
+    cursor: pointer;
+}
+
+button.header-action:disabled {
+    opacity: 0.65;
+    cursor: default;
+}
+
 .page {
     width: 100%;
     max-width: 980px;

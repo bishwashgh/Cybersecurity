@@ -66,13 +66,15 @@ messages have one clear style.
 │       ├── styles.css       # Mobile-first design
 │       ├── lib/
 │       │   ├── api.js           # JSON calls with the CSRF token
+│       │   ├── auth.jsx         # Shared sign-in state for the React app
 │       │   ├── passwordStrength.js # Live password strength rules
 │       │   └── useTitle.js      # Page title helper
 │       ├── components/
 │       │   ├── Layout.jsx       # Header, navigation, main and footer
+│       │   ├── GuestOnly.jsx    # Sends signed-in users to the profile page
 │       │   ├── Captcha.jsx      # Text, image-pick and swipe CAPTCHA widget
 │       │   └── PasswordStrength.jsx # Strength bar and tips
-│       └── pages/           # Home, Register, Registered, Login, Account,
+│       └── pages/           # Home, Register, Registered, Login, Profile,
 │                            # ChangePassword, Store, Cart, Orders
 ├── tests/
 │   ├── conftest.py          # Test app, clean test database and API helpers
@@ -207,7 +209,7 @@ The frontend static site has these settings in `render.yaml`:
 | `buildCommand` | `npm ci && npm run build` | Installs packages and builds the React files into `dist/`. |
 | `staticPublishPath` | `dist` | Folder that Render publishes. |
 | `VITE_API_URL` | `https://secure-register-2rfv.onrender.com` | Python API address. Vite puts this value into the built files. Change it if the Python service URL changes. |
-| `routes` | `/*` to `/index.html` | Sends React Router paths such as `/register` and `/account` to the React app. |
+| `routes` | `/*` to `/index.html` | Sends React Router paths such as `/register` and `/profile` to the React app. |
 | `headers` | CSP and safety headers | Adds browser security headers. The CSP allows API calls and CAPTCHA images from `https://*.onrender.com`. |
 
 The Python service answers `GET /health` with a database check. It also has
@@ -397,9 +399,12 @@ PostgreSQL database still has its own expiry date.
 5. **Session:** a correct sign-in clears the old session first, then stores
    `user_id` and `username`. This stops an attacker from reusing a session
    value from before sign-in. The session lasts 30 minutes.
-6. **Account and logout:** `/account` is only for signed-in users; guests are
-   sent to `/login`. The navigation bar changes when signed in. Logout is a
-   POST form with a CSRF token. It clears the session and returns to `/login`.
+6. **Profile and logout:** `/profile` is only for signed-in users; guests are
+   sent to `/login`. The navigation bar changes when signed in: the sign-in
+   and create-account links are hidden, and the profile link and sign-out
+   button appear. Signed-in users who open `/login` or `/register` return to
+   `/profile`. Logout is a POST call with a CSRF token. It clears the session
+   and returns to `/login`.
 7. **Limits:** the lock is per username, not per IP address. An attacker can
    still try 5 passwords per 15 minutes for each username, and can lock a
    known username on purpose. IP rate limiting and a CAPTCHA on sign-in are
@@ -407,7 +412,7 @@ PostgreSQL database still has its own expiry date.
 
 ## What Step 6 does
 
-1. **Change password page** (`/account/change-password`): only for signed-in
+1. **Change password page** (`/change-password`): only for signed-in
    users. It asks for the current password, a new password and the new
    password again, with a CSRF token. Passwords are never sent back or logged.
 2. **Server checks:** the new password uses the Step 2 length and strength
@@ -522,7 +527,7 @@ PostgreSQL database still has its own expiry date.
    correct password. You should reach the account page. The top bar should
    show “My account” and “Log out”.
 4. Select **Log out**. You should return to `/login` with a sign-out message.
-   Open `/account` directly. It should send you back to `/login`.
+   Open `/profile` directly. It should send you back to `/login`.
 5. Try a wrong password for your username. The page should say “Incorrect
    username or password.” Repeat 4 more times (5 wrong tries in total). The
    fifth try should show “Too many failed attempts. Try again in 15 minutes.”
@@ -542,12 +547,12 @@ PostgreSQL database still has its own expiry date.
    PGPASSWORD=postgres psql -h localhost -U postgres -d secure_register -c "SELECT * FROM login_attempts;"
    ```
 
-8. Sign in, then try `/login` again. It should send you to `/account`.
+8. Sign in, then try `/login` or `/register` again. It should send you to `/profile`.
 9. Run `pytest`. The Feature 5 tests should pass.
 
 ## Manual test script for Step 6
 
-1. Sign in and open `/account`. Select **Change password**.
+1. Sign in and open `/profile`. Select **Change password**.
 2. Submit with all fields empty. The page should show messages for all three
    fields.
 3. Type the wrong current password and a strong new password. The page should
@@ -646,7 +651,7 @@ PostgreSQL database still has its own expiry date.
 7. Open `/register` and add many extra input fields with the developer tools.
    Submit. The server should return HTTP 413.
 8. Sign in in two different browsers or windows (two sessions). In the first
-   window, change the password. Reload `/account` in the second window. It
+   window, change the password. Reload `/profile` in the second window. It
    should send you to `/login`.
 9. Sign in, then select **Log out**. Use the browser Back button and try to
    submit a form with the old page. It should return HTTP 400.

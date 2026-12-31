@@ -1,7 +1,30 @@
-import { Link, NavLink, Outlet } from "react-router-dom";
+import { useState } from "react";
+import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { api } from "../lib/api.js";
+import { useAuth } from "../lib/auth.jsx";
 
 export default function Layout() {
     const year = new Date().getFullYear();
+    const navigate = useNavigate();
+    const { user, loading, setUser } = useAuth();
+    const [signingOut, setSigningOut] = useState(false);
+
+    async function onSignOut() {
+        if (signingOut) {
+            return;
+        }
+        setSigningOut(true);
+        const result = await api.post("/api/logout", {});
+        setSigningOut(false);
+        if (!result.ok) {
+            navigate("/profile");
+            return;
+        }
+        api.reset();
+        setUser(null);
+        navigate("/login");
+    }
+
     return (
         <>
             <a className="skip-link" href="#main-content">Skip to main content</a>
@@ -16,11 +39,28 @@ export default function Layout() {
                         <NavLink to="/" end>Overview</NavLink>
                         <NavLink to="/store">Store</NavLink>
                         <NavLink to="/cart">Cart</NavLink>
-                        <NavLink to="/register">Create account</NavLink>
-                        <NavLink to="/account">Account</NavLink>
+                        {!loading && !user && (
+                            <NavLink to="/register">Create account</NavLink>
+                        )}
+                        {user && (
+                            <NavLink to="/profile">Profile</NavLink>
+                        )}
                     </nav>
 
-                    <Link className="header-action" to="/login">Sign in</Link>
+                    {!loading && (
+                        user ? (
+                            <button
+                                type="button"
+                                className="header-action"
+                                disabled={signingOut}
+                                onClick={onSignOut}
+                            >
+                                {signingOut ? "Signing out..." : "Sign out"}
+                            </button>
+                        ) : (
+                            <Link className="header-action" to="/login">Sign in</Link>
+                        )
+                    )}
                 </div>
             </header>
 
@@ -36,8 +76,14 @@ export default function Layout() {
                     </p>
                     <nav className="footer-links" aria-label="Footer">
                         <Link to="/store">Store</Link>
-                        <Link to="/register">Create account</Link>
-                        <Link to="/login">Sign in</Link>
+                        {user ? (
+                            <Link to="/profile">Profile</Link>
+                        ) : (
+                            <>
+                                <Link to="/register">Create account</Link>
+                                <Link to="/login">Sign in</Link>
+                            </>
+                        )}
                     </nav>
                 </div>
             </footer>
