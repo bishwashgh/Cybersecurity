@@ -6,12 +6,28 @@ let csrfToken = null;
 
 async function getCsrf(force) {
     if (!csrfToken || force) {
-        const response = await fetch("/api/csrf", {
-            credentials: "same-origin",
-            headers: { Accept: "application/json" },
-        });
+        let response;
+        try {
+            response = await fetch("/api/csrf", {
+                credentials: "same-origin",
+                headers: { Accept: "application/json" },
+            });
+        } catch {
+            throw new Error(
+                "Could not reach the server. Check your connection and try again."
+            );
+        }
         if (!response.ok) {
-            throw new Error("Could not start a secure session.");
+            let data = {};
+            try {
+                data = await response.json();
+            } catch {
+                data = {};
+            }
+            throw new Error(
+                (data && data.error) ||
+                    "The server is not available. Try again in a moment."
+            );
         }
         const data = await response.json();
         csrfToken = data.csrfToken;
@@ -28,7 +44,19 @@ async function request(method, path, body, retried) {
     };
 
     if (method !== "GET") {
-        headers["X-CSRF-Token"] = await getCsrf(false);
+        try {
+            headers["X-CSRF-Token"] = await getCsrf(false);
+        } catch (error) {
+            return {
+                ok: false,
+                status: 0,
+                data: {
+                    error:
+                        (error && error.message) ||
+                        "Could not start a secure session.",
+                },
+            };
+        }
         if (body !== undefined) {
             headers["Content-Type"] = "application/json";
             options.body = JSON.stringify(body);
@@ -62,7 +90,19 @@ async function request(method, path, body, retried) {
         data.error.indexOf("session has expired") !== -1 &&
         !retried
     ) {
-        await getCsrf(true);
+        try {
+            await getCsrf(true);
+        } catch (error) {
+            return {
+                ok: false,
+                status: 0,
+                data: {
+                    error:
+                        (error && error.message) ||
+                        "Could not start a secure session.",
+                },
+            };
+        }
         return request(method, path, body, true);
     }
 

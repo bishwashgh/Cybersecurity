@@ -27,26 +27,35 @@ const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
         setBusy(true);
         setStatus("Getting a new challenge...");
 
-        const result = await api.post("/api/captcha/new", {
-            kind: nextKind,
-            previous_token: previousToken || null,
-        });
+        try {
+            const result = await api.post("/api/captcha/new", {
+                kind: nextKind,
+                previous_token: previousToken || null,
+            });
 
-        if (!result.ok || !result.data || !result.data.token) {
-            setStatus("Could not get a new challenge. Reload the page and try again.");
-        } else {
-            const next = result.data;
-            setKind(next.kind);
-            setData(next);
-            setAnswer(next.kind === "swipe" ? "0" : "");
-            setPieceX(0);
-            setStatus("Challenge ready.");
-            if (onNewChallenge) {
-                onNewChallenge();
+            if (!result.ok || !result.data || !result.data.token) {
+                const reason =
+                    result.data && typeof result.data.error === "string"
+                        ? result.data.error
+                        : "Could not get a new challenge. Reload the page and try again.";
+                setStatus(reason);
+            } else {
+                const next = result.data;
+                setKind(next.kind);
+                setData(next);
+                setAnswer(next.kind === "swipe" ? "0" : "");
+                setPieceX(0);
+                setStatus("Challenge ready.");
+                if (onNewChallenge) {
+                    onNewChallenge();
+                }
             }
+        } catch {
+            setStatus("Could not get a new challenge. Reload the page and try again.");
+        } finally {
+            busyRef.current = false;
+            setBusy(false);
         }
-        busyRef.current = false;
-        setBusy(false);
     }
 
     useEffect(() => {
