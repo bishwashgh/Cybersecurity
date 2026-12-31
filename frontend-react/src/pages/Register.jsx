@@ -1,0 +1,170 @@
+import { useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { api } from "../lib/api.js";
+import { useTitle } from "../lib/useTitle.js";
+import Captcha from "../components/Captcha.jsx";
+import PasswordStrength from "../components/PasswordStrength.jsx";
+
+export default function Register() {
+    useTitle("Create an account | Secure Register");
+    const navigate = useNavigate();
+    const captchaRef = useRef(null);
+
+    const [username, setUsername] = useState("");
+    const [password, setPassword] = useState("");
+    const [confirmPassword, setConfirmPassword] = useState("");
+    const [message, setMessage] = useState("");
+    const [errors, setErrors] = useState({});
+    const [busy, setBusy] = useState(false);
+
+    function clearCaptchaError() {
+        setErrors((current) => {
+            if (!current.captcha) {
+                return current;
+            }
+            const next = { ...current };
+            delete next.captcha;
+            return next;
+        });
+    }
+
+    function showErrors(showMessage, fieldErrors) {
+        setMessage(showMessage);
+        setErrors(fieldErrors);
+    }
+
+    async function onSubmit(event) {
+        event.preventDefault();
+        setMessage("");
+        setErrors({});
+
+        const captcha = captchaRef.current.read();
+        if (!captcha.token) {
+            showErrors("", { captcha: "Wait for the challenge to load, then try again." });
+            return;
+        }
+        if (!captcha.answer) {
+            showErrors("", { captcha: "Complete the human check before you continue." });
+            return;
+        }
+
+        setBusy(true);
+        try {
+            const result = await api.post("/api/register", {
+                username,
+                password,
+                confirm_password: confirmPassword,
+                captcha_token: captcha.token,
+                captcha_answer: captcha.answer,
+            });
+
+            if (result.status === 201) {
+                navigate("/registered");
+                return;
+            }
+
+            const fieldErrors = (result.data && result.data.errors) || {};
+            if (result.data && result.data.error) {
+                setMessage(result.data.error);
+            } else if (Object.keys(fieldErrors).length) {
+                if (!fieldErrors.form) {
+                    setMessage("Please fix the problems marked below.");
+                } else {
+                    setMessage(fieldErrors.form);
+                }
+                setErrors(fieldErrors);
+            } else {
+                setMessage("Something went wrong. Try again in a moment.");
+            }
+
+            // A CAPTCHA is single use. Get a fresh challenge of the same kind.
+            await captchaRef.current.reload();
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    return (
+        <section className="auth-card" aria-labelledby="register-title">
+            <header className="card-head">
+                <p className="eyebrow">Get started</p>
+                <h1 id="register-title">Create an account</h1>
+                <p className="intro">
+                    Pick a username, a strong password and solve one human check. All fields are required.
+                </p>
+            </header>
+
+            {message && <div className="alert alert-error" role="alert">{message}</div>}
+
+            <form onSubmit={onSubmit} noValidate>
+                <div className="field">
+                    <label htmlFor="username">Username</label>
+                    <input
+                        type="text"
+                        id="username"
+                        name="username"
+                        minLength="3"
+                        maxLength="20"
+                        pattern="[A-Za-z0-9_]+"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        spellCheck="false"
+                        required
+                        aria-invalid={errors.username ? "true" : undefined}
+                        value={username}
+                        onChange={(event) => setUsername(event.target.value)}
+                    />
+                    {errors.username && <p className="error">{errors.username}</p>}
+                    <p className="help">3 to 20 characters. Use letters, numbers and underscores.</p>
+                </div>
+
+                <div className="field">
+                    <label htmlFor="password">Password</label>
+                    <input
+                        type="password"
+                        id="password"
+                        name="password"
+                        minLength="8"
+                        maxLength="128"
+                        autoComplete="new-password"
+                        required
+                        aria-invalid={errors.password ? "true" : undefined}
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                    />
+                    {errors.password && <p className="error">{errors.password}</p>}
+                    <PasswordStrength password={password} username={username} />
+                    <p className="help">
+                        Use at least 12 characters. Mix letters, numbers and symbols.
+                        Do not use your username or a common password.
+                    </p>
+                </div>
+
+                <div className="field">
+                    <label htmlFor="confirm_password">Confirm password</label>
+                    <input
+                        type="password"
+                        id="confirm_password"
+                        name="confirm_password"
+                        maxLength="128"
+                        autoComplete="new-password"
+                        required
+                        aria-invalid={errors.confirm_password ? "true" : undefined}
+                        value={confirmPassword}
+                        onChange={(event) => setConfirmPassword(event.target.value)}
+                    />
+                    {errors.confirm_password && <p className="error">{errors.confirm_password}</p>}
+                </div>
+
+                <Captcha ref={captchaRef} onNewChallenge={clearCaptchaError} />
+                {errors.captcha && <p className="error">{errors.captcha}</p>}
+
+                <button type="submit" className="button button-primary button-full" disabled={busy}>
+                    {busy ? "Creating account..." : "Create account"}
+                </button>
+            </form>
+
+            <p className="switch">Already have an account? <Link to="/login">Sign in</Link>.</p>
+        </section>
+    );
+}

@@ -1,0 +1,169 @@
+// Live password strength feedback.
+// These rules copy app/password_strength.py so the user sees the result
+// while typing. The server runs the same check again on submit, so changing
+// this file in the browser cannot make a weak password valid.
+
+import { useEffect, useState } from "react";
+
+const LEET = { "@": "a", "4": "a", "0": "o", "1": "i", "3": "e", "$": "s", "5": "s", "7": "t" };
+const NAMES = { weak: "Weak", medium: "Medium", strong: "Strong" };
+
+let configPromise = null;
+
+export function loadCommonPasswords() {
+    if (!configPromise) {
+        configPromise = fetch("/api/config", {
+            credentials: "same-origin",
+            headers: { Accept: "application/json" },
+        })
+            .then((response) => (response.ok ? response.json() : {}))
+            .then((config) => new Set((config.commonPasswords || []).map(String)))
+            .catch(() => new Set());
+    }
+    return configPromise;
+}
+
+export function useCommonPasswords() {
+    const [common, setCommon] = useState(null);
+    useEffect(() => {
+        let active = true;
+        loadCommonPasswords().then((set) => {
+            if (active) {
+                setCommon(set);
+            }
+        });
+        return () => {
+            active = false;
+        };
+    }, []);
+    return common || new Set();
+}
+
+function leetNormalize(text) {
+    return text.replace(/[@4013$57]/g, (ch) => LEET[ch]);
+}
+
+function isCommonPassword(lowered, commonPasswords) {
+    const normalized = leetNormalize(lowered);
+    const candidates = [lowered, normalized];
+    candidates.forEach((value) => {
+        const base = value.replace(/[^a-z]+$/, "");
+        if (base) {
+            candidates.push(base);
+        }
+    });
+    return candidates.some((value) => commonPasswords.has(value));
+}
+
+function findRepeatedRun(text) {
+    for (let i = 0; i + 2 < text.length; i++) {
+        if (text[i] === text[i + 1] && text[i] === text[i + 2]) {
+            return text[i] + text[i] + text[i];
+        }
+    }
+    return null;
+}
+
+function findSequentialRun(text) {
+    const lowered = text.toLowerCase();
+    for (let i = 0; i + 2 < lowered.length; i++) {
+        const a = lowered.charCodeAt(i);
+        const b = lowered.charCodeAt(i + 1);
+        const c = lowered.charCodeAt(i + 2);
+        const forward = b - a === 1 && c - b === 1;
+        const backward = b - a === -1 && c - b === -1;
+        if (!forward && !backward) {
+            continue;
+        }
+        const chunk = lowered.slice(i, i + 3);
+        const letters =
+            lowered[i] >= "a" && lowered[i] <= "z" &&
+            lowered[i + 1] >= "a" && lowered[i + 1] <= "z" &&
+            lowered[i + 2] >= "a" && lowered[i + 2] <= "z";
+        const digits =
+            lowered[i] >= "0" && lowered[i] <= "9" &&
+            lowered[i + 1] >= "0" && lowered[i + 1] <= "9" &&
+            lowered[i + 2] >= "0" && lowered[i + 2] <= "9";
+        if (letters || digits) {
+            return chunk;
+        }
+    }
+    return null;
+}
+
+export function evaluatePassword(password, username, commonPasswords) {
+    const pw = typeof password === "string" ? password : "";
+    const name = (typeof username === "string" ? username : "").trim().toLowerCase();
+    const lowered = pw.toLowerCase();
+
+    const blockers = [];
+    if (pw.length < 8) {
+        blockers.push("Use at least 8 characters.");
+    }
+    if (pw && isCommonPassword(lowered, commonPasswords)) {
+        blockers.push("Avoid common passwords, including simple number or symbol swaps.");
+    }
+    if (name.length >= 3 && lowered.indexOf(name) !== -1) {
+        blockers.push("Do not use your username in the password.");
+    }
+    const repeated = findRepeatedRun(lowered);
+    if (repeated) {
+        blockers.push("Avoid repeated characters like '" + repeated + "'.");
+    }
+    const sequential = findSequentialRun(pw);
+    if (sequential) {
+        blockers.push("Avoid sequences like '" + sequential + "'.");
+    }
+
+    let lengthPoints = 0;
+    if (pw.length >= 16) {
+        lengthPoints = 3;
+    } else if (pw.length >= 12) {
+        lengthPoints = 2;
+    } else if (pw.length >= 8) {
+        lengthPoints = 1;
+    }
+
+    const hasLower = /[a-z]/.test(pw);
+    const hasUpper = /[A-Z]/.test(pw);
+    const hasDigit = /[0-9]/.test(pw);
+    const hasOther = /[^A-Za-z0-9]/.test(pw);
+    const score =
+        lengthPoints +
+        (hasLower ? 1 : 0) +
+        (hasUpper ? 1 : 0) +
+        (hasDigit ? 1 : 0) +
+        (hasOther ? 1 : 0);
+
+    const tips = blockers.slice();
+    if (pw.length > 0 && pw.length < 12) {
+        tips.push("Use 12 or more characters.");
+    }
+    if (!hasLower) {
+        tips.push("Add lowercase letters.");
+    }
+    if (!hasUpper) {
+        tips.push("Add uppercase letters.");
+    }
+    if (!hasDigit) {
+        tips.push("Add numbers.");
+    }
+    if (!hasOther) {
+        tips.push("Add symbols, such as ! or #.");
+    }
+
+    let level;
+    if (blockers.length > 0 || score <= 3) {
+        level = "weak";
+    } else if (score <= 5) {
+        level = "medium";
+    } else {
+        level = "strong";
+    }
+
+    return { level, score, tips, valid: level !== "weak" };
+}
+
+export function strengthLabel(level) {
+    return NAMES[level] || "";
+}

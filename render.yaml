@@ -1,9 +1,13 @@
 # Render Blueprint for the secure registration prototype.
-# Create a Blueprint in Render and pick this repository. Render creates two
-# services: one PostgreSQL database and one Python web service that uses it.
-# The web service serves the new interface at /app/, the JSON API at /api/*,
-# the CAPTCHA images at /captcha/* and the old server-rendered pages at
-# /register and the other old paths. There is no separate frontend service.
+# Create a Blueprint in Render and pick this repository. Render creates three
+# services:
+#   1. secure-register-db        - PostgreSQL database
+#   2. secure-register           - Python web service: JSON API at /api/*,
+#                                  CAPTCHA images at /captcha/*, health at
+#                                  /health and the old server-rendered pages
+#   3. secure-register-frontend  - React web service (Node). Serves the new
+#                                  interface and forwards /api/* and /captcha/*
+#                                  to the Python service. Open this URL.
 #
 # The free plans are for a demo. Render's free PostgreSQL is deleted after a
 # set time, and a free web service sleeps after 15 minutes with no visits.
@@ -18,8 +22,7 @@ databases:
     region: oregon
 
 services:
-  # One web service: new interface pages, JSON API, CAPTCHA images and the
-  # old server-rendered pages.
+  # Python service: JSON API, CAPTCHA images, health check and old pages.
   - type: web
     name: secure-register
     runtime: python
@@ -42,3 +45,22 @@ services:
         fromDatabase:
           name: secure-register-db
           property: connectionString
+
+  # React service: new interface. It forwards API calls to the Python service
+  # so the browser uses one site and the session cookie keeps working.
+  - type: web
+    name: secure-register-frontend
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: frontend-react
+    buildCommand: npm ci && npm run build
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22.14.0"
+      # Address of the Python service above. Change it if you renamed the
+      # Python service, or copy the URL from the Render dashboard.
+      - key: BACKEND_URL
+        value: https://secure-register.onrender.com

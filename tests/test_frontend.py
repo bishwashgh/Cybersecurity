@@ -99,3 +99,63 @@ def test_start_page_opens_the_new_interface(client):
 def test_frontend_folder_has_no_python_service():
     assert not (FRONTEND_DIR / "app.py").exists()
     assert not (FRONTEND_DIR / "wsgi.py").exists()
+
+
+REACT_DIR = Path(__file__).resolve().parents[1] / "frontend-react"
+
+
+def test_render_blueprint_has_database_python_and_react_services():
+    text = (Path(__file__).resolve().parents[1] / "render.yaml").read_text(encoding="utf-8")
+
+    assert "name: secure-register-db" in text
+    assert "name: secure-register\n" in text
+    assert "name: secure-register-frontend" in text
+    assert "runtime: node" in text
+    assert "rootDir: frontend-react" in text
+    assert "BACKEND_URL" in text
+    assert "startCommand: node server.js" in text
+
+
+def test_react_frontend_app_and_proxy_server_exist():
+    for name in (
+        "package.json",
+        "package-lock.json",
+        "vite.config.js",
+        "index.html",
+        "server.js",
+        "src/main.jsx",
+        "src/App.jsx",
+        "src/components/Layout.jsx",
+        "src/components/Captcha.jsx",
+        "src/components/PasswordStrength.jsx",
+    ):
+        assert (REACT_DIR / name).is_file(), name
+
+    pages = {path.name for path in (REACT_DIR / "src" / "pages").glob("*.jsx")}
+    assert {
+        "Home.jsx",
+        "Register.jsx",
+        "Registered.jsx",
+        "Login.jsx",
+        "Account.jsx",
+        "ChangePassword.jsx",
+    } <= pages
+
+    server = (REACT_DIR / "server.js").read_text(encoding="utf-8")
+    assert '"/api/"' in server
+    assert '"/captcha/"' in server
+    assert "BACKEND_URL" in server
+    assert "Content-Security-Policy" in server
+
+
+def test_react_register_page_has_all_three_captcha_modes():
+    captcha = (REACT_DIR / "src" / "components" / "Captcha.jsx").read_text(encoding="utf-8")
+    register = (REACT_DIR / "src" / "pages" / "Register.jsx").read_text(encoding="utf-8")
+
+    assert '"text"' in captcha
+    assert '"image"' in captcha
+    assert '"swipe"' in captcha
+    assert '"/api/captcha/new"' in captcha
+    assert '"/api/register"' in register
+    assert "PasswordStrength" in register
+    assert "Captcha" in register

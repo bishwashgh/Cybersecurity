@@ -1,0 +1,24 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+import Layout from "./components/Layout.jsx";
+import Home from "./pages/Home.jsx";
+import Register from "./pages/Register.jsx";
+import Registered from "./pages/Registered.jsx";
+import Login from "./pages/Login.jsx";
+import Account from "./pages/Account.jsx";
+import ChangePassword from "./pages/ChangePassword.jsx";
+
+export default function App() {
+    return (
+        <Routes>
+            <Route element={<Layout />}>
+                <Route path="/" element={<Home />} />
+                <Route path="/register" element={<Register />} />
+                <Route path="/registered" element={<Registered />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/account" element={<Account />} />
+                <Route path="/change-password" element={<ChangePassword />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+        </Routes>
+    );
+}

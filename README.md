@@ -65,7 +65,26 @@ messages have one clear style.
 │       ├── account.html
 │       ├── change_password.html
 │       └── error.html
-├── frontend/                # New interface assets (no Python service)
+├── frontend-react/          # React frontend service (Node), the main site
+│   ├── index.html           # Vite page shell
+│   ├── package.json         # React, React Router and Vite
+│   ├── vite.config.js       # Local dev proxy to the Flask service
+│   ├── server.js            # Serves dist/ and forwards /api/* and /captcha/*
+│   └── src/
+│       ├── main.jsx         # Starts React and the router
+│       ├── App.jsx          # Routes for the six pages
+│       ├── styles.css       # Mobile-first design (same design as /app/)
+│       ├── lib/
+│       │   ├── api.js           # JSON calls with the CSRF token
+│       │   ├── passwordStrength.js # Live password strength rules
+│       │   └── useTitle.js      # Page title helper
+│       ├── components/
+│       │   ├── Layout.jsx       # Header, navigation, main and footer
+│       │   ├── Captcha.jsx      # Text, image-pick and swipe CAPTCHA widget
+│       │   └── PasswordStrength.jsx # Strength bar and tips
+│       └── pages/           # Home, Register, Registered, Login, Account,
+│                            # ChangePassword
+├── frontend/                # HTML pages at /app/ served by Flask (kept)
 │   ├── static/
 │   │   ├── css/style.css    # Modern mobile-first design
 │   │   └── js/              # api.js, register.js, login.js, account.js,
@@ -121,13 +140,32 @@ pip install -r requirements.txt
 python run.py
 ```
 
-The service creates its tables on start. It runs on port 5000 and serves
-everything: the new interface pages, the JSON API, the CAPTCHA images and
-the old server-rendered pages. There is no second service.
+The Flask service creates its tables on start. It runs on port 5000 and
+serves the JSON API at `/api/*`, the CAPTCHA images at `/captcha/*`, the
+health check at `/health`, the HTML pages at `/app/` and the old
+server-rendered pages at `/register` and the other old paths.
 
-Open <http://127.0.0.1:5000/> to see the new interface. The start page
-sends guests to <http://127.0.0.1:5000/app/>. The old server-rendered pages
-still work on <http://127.0.0.1:5000/register> for comparison.
+To run the React frontend locally, keep the Flask service running and open
+a second terminal:
+
+```bash
+cd frontend-react
+npm install
+npm run dev
+```
+
+Open <http://127.0.0.1:5173/>. Vite forwards `/api` and `/captcha` calls to
+`http://127.0.0.1:5000`, so the browser sees one site and the session cookie
+works. To test the production build, run:
+
+```bash
+cd frontend-react
+npm run build
+PORT=3001 BACKEND_URL=http://127.0.0.1:5000 node server.js
+```
+
+Then open <http://127.0.0.1:3001/>. The Flask pages at
+<http://127.0.0.1:5000/app/> still work for comparison.
 
 For a non-default configuration, set these environment variables:
 
@@ -164,37 +202,60 @@ real application always uses a random code.
 ## Deploy on Render
 
 This project has a Render Blueprint file, `render.yaml`. The blueprint creates
-**two** services: one PostgreSQL database (`secure-register-db`) and one web
-service (`secure-register`). The web service serves the new interface at
-`/app/`, the JSON API at `/api/*`, the CAPTCHA images at `/captcha/*` and the
-old server-rendered pages at `/register` and the other old paths. There is no
-separate frontend service, so there is no second URL and no proxy to keep in
-step.
+**three** services:
+
+| Service | Type | Purpose |
+| --- | --- | --- |
+| `secure-register-db` | PostgreSQL database | Stores users, CAPTCHAs, lockout counts and password history. |
+| `secure-register` | Python web service | JSON API at `/api/*`, CAPTCHA images at `/captcha/*`, `/health` and the old server-rendered pages. |
+| `secure-register-frontend` | Node web service | React site. Serves the built React files and forwards `/api/*` and `/captcha/*` to the Python service. |
 
 1. Push this folder to a GitHub repository.
 2. In Render, choose **New > Blueprint** and pick the repository.
-3. Check the settings and click **Apply**. Render creates the database and the
-   web service. It sets `SECRET_KEY` and `SESSION_COOKIE_SECURE=1`, and fills
+3. Check the settings and click **Apply**. Render creates all three services.
+   The Python service gets `SECRET_KEY`, `SESSION_COOKIE_SECURE=1` and
    `DATABASE_URL` from the database.
-4. Open the web service URL to use the site.
+4. Open the frontend service URL (`https://secure-register-frontend.onrender.com`)
+   to use the site. The Python service URL (`https://secure-register.onrender.com`)
+   is the backend.
 
-If you have an old frontend service (`secure-register-frontend`) in Render from
-an earlier version, delete it. The current code does not use it.
+The frontend service has these settings in `render.yaml`:
 
-The web service uses Gunicorn with one worker and four threads and loads
-`wsgi:app` from `wsgi.py`.
+| Setting | Value | Purpose |
+| --- | --- | --- |
+| `rootDir` | `frontend-react` | Folder with the React app and its Node server. |
+| `buildCommand` | `npm ci && npm run build` | Installs packages and builds the React files into `dist/`. |
+| `startCommand` | `node server.js` | Serves `dist/` and forwards API calls. |
+| `BACKEND_URL` | `https://secure-register.onrender.com` | Address of the Python service. Change it if you renamed the Python service. |
 
-If the site shows an error or `/health` returns `503`:
+The React service answers `GET /health` with `200` for Render. The Python
+service answers `GET /health` with a database check.
 
-1. Open `https://<web-service>.onrender.com/health` in a browser. `200` means
-the service and database are fine. `503` with `"database": "down"` means the
-   service cannot reach PostgreSQL. Open the service in Render, check the
-   **Logs** for `Health check database error`, and check that the database
-   service still exists and is available. A free Render PostgreSQL database
-   is deleted after its expiry date.
-2. If the page loads but a form says "Network error", open `/api/config` in a
-   browser. It should return JSON. A 503 or an error page points to the same
-   database problem.
+The browser talks only to the frontend service. The Node server forwards
+`/api/*` and `/captcha/*` to `BACKEND_URL`, so the session cookie and CSRF
+token work on one site. Without this proxy the browser would treat the two
+`onrender.com` subdomains as different sites and block the cookie.
+
+The Python web service uses Gunicorn with one worker and four threads and
+loads `wsgi:app` from `wsgi.py`. The React service uses the Node runtime
+version in `render.yaml` (`NODE_VERSION`, 22.14.0).
+
+If the site shows an error:
+
+1. Open the frontend `/health` (`https://secure-register-frontend.onrender.com/health`).
+   `200` with `"status": "ok"` means the React service is running.
+2. Open the Python `/health` (`https://secure-register.onrender.com/health`).
+   `200` means the Python service and database are fine. `503` with
+   `"database": "down"` means the service cannot reach PostgreSQL. Open the
+   service in Render, check the **Logs** for `Health check database error`,
+   and check that the database service still exists. A free Render PostgreSQL
+   database is deleted after its expiry date.
+3. If a form says "The server is not available", the frontend cannot reach
+   the Python service. Check the `BACKEND_URL` value on the frontend service:
+   it must be the URL of the Python service, with `https://` and no path.
+4. If a page shows a blank screen, open the browser console. Check that the
+   build command finished and that Render shows the `npm run build` output in
+   the **Logs**.
 
 Render runs the start command in bash. Do not write `app:create_app()` in the
 start command: bash reads the brackets as a syntax error.
