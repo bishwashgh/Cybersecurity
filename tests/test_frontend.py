@@ -110,10 +110,15 @@ def test_render_blueprint_has_database_python_and_react_services():
     assert "name: secure-register-db" in text
     assert "name: secure-register\n" in text
     assert "name: secure-register-frontend" in text
-    assert "runtime: node" in text
+    assert "runtime: static" in text
     assert "rootDir: frontend-react" in text
-    assert "BACKEND_URL" in text
-    assert "startCommand: node server.js" in text
+    assert "staticPublishPath: dist" in text
+    assert "source: /api/*" in text
+    assert "source: /captcha/*" in text
+    assert "https://secure-register-b5gy.onrender.com/api/*" in text
+    assert "https://secure-register-b5gy.onrender.com/captcha/*" in text
+    assert "destination: /index.html" in text
+    assert "startCommand: node server.js" not in text
 
 
 def test_react_frontend_app_and_proxy_server_exist():
