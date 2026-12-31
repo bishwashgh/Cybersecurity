@@ -63,4 +63,4 @@ services:
       # Address of the Python service above. Change it if you renamed the
       # Python service, or copy the URL from the Render dashboard.
       - key: BACKEND_URL
-        value: https://secure-register.onrender.com
+        value: https://secure-register-b5gy.onrender.com

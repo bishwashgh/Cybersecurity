@@ -216,7 +216,7 @@ This project has a Render Blueprint file, `render.yaml`. The blueprint creates
    The Python service gets `SECRET_KEY`, `SESSION_COOKIE_SECURE=1` and
    `DATABASE_URL` from the database.
 4. Open the frontend service URL (`https://secure-register-frontend.onrender.com`)
-   to use the site. The Python service URL (`https://secure-register.onrender.com`)
+   to use the site. The Python service URL (`https://secure-register-b5gy.onrender.com`)
    is the backend.
 
 The frontend service has these settings in `render.yaml`:
@@ -226,7 +226,7 @@ The frontend service has these settings in `render.yaml`:
 | `rootDir` | `frontend-react` | Folder with the React app and its Node server. |
 | `buildCommand` | `npm ci && npm run build` | Installs packages and builds the React files into `dist/`. |
 | `startCommand` | `node server.js` | Serves `dist/` and forwards API calls. |
-| `BACKEND_URL` | `https://secure-register.onrender.com` | Address of the Python service. Change it if you renamed the Python service. |
+| `BACKEND_URL` | `https://secure-register-b5gy.onrender.com` | Address of the Python service. Change it if you renamed the Python service. |
 
 The React service answers `GET /health` with `200` for Render. The Python
 service answers `GET /health` with a database check.
@@ -244,7 +244,7 @@ If the site shows an error:
 
 1. Open the frontend `/health` (`https://secure-register-frontend.onrender.com/health`).
    `200` with `"status": "ok"` means the React service is running.
-2. Open the Python `/health` (`https://secure-register.onrender.com/health`).
+2. Open the Python `/health` (`https://secure-register-b5gy.onrender.com/health`).
    `200` means the Python service and database are fine. `503` with
    `"database": "down"` means the service cannot reach PostgreSQL. Open the
    service in Render, check the **Logs** for `Health check database error`,
@@ -278,7 +278,7 @@ login and no CSRF token, and they set no cookie.
 | Service | Health URL | Reply |
 | --- | --- | --- |
 | `secure-register-frontend` | `https://secure-register-frontend.onrender.com/health` | `200` with `{"status": "ok", "service": "frontend"}` |
-| `secure-register` | `https://secure-register.onrender.com/health` | Runs `SELECT 1` on the database. Returns `200` with `{"status": "ok", "database": "ok"}`, or `503` when the database is down. |
+| `secure-register` | `https://secure-register-b5gy.onrender.com/health` | Runs `SELECT 1` on the database. Returns `200` with `{"status": "ok", "database": "ok"}`, or `503` when the database is down. |
 
 A call to the frontend `/health` also sends a background request to the
 Python `/health`. So one UptimeRobot monitor on the frontend wakes both
@@ -294,7 +294,7 @@ To stop the sleep, make a free monitor at UptimeRobot:
    Use your own frontend URL if the name is different.
 6. Set **Monitoring Interval** to 5 minutes, then click **Create Monitor**.
 7. Optional: add a second monitor of type `HTTP(s)` for
-   `https://secure-register.onrender.com/health`. It shows when the Python
+   `https://secure-register-b5gy.onrender.com/health`. It shows when the Python
    service or the database is down.
 
 Render sleeps after 15 minutes, so a visit every 5 minutes keeps the services
