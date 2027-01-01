@@ -42,10 +42,10 @@ services:
         generateValue: true
       - key: SESSION_COOKIE_SECURE
         value: "1"
-      # Browser origin of the React static site. The API allows CORS from
-      # this origin only and uses SameSite=None cookies for it.
+      # Browser origins of the React site. Comma-separate multiple origins.
+      # The API allows CORS from these origins and uses SameSite=None cookies.
       - key: FRONTEND_ORIGIN
-        value: https://secure-register-frontend.onrender.com
+        value: https://aegisid.bishwasghimire.com.np,https://secure-register-frontend.onrender.com
       # Public React address used in verification email links.
       - key: FRONTEND_URL
         value: https://secure-register-frontend.onrender.com

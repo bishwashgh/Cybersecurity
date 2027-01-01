@@ -14,6 +14,9 @@ from flask import current_app, request, session
 
 _SESSION_KEY = "_csrf_token"
 
+# The public React site is served from this custom domain.
+_BUILT_IN_FRONTEND_ORIGINS = ("https://aegisid.bishwasghimire.com.np",)
+
 # Only files from this site may load. There are no inline scripts or inline
 # styles. The password strength bar uses CSS classes, not style attributes.
 _CONTENT_SECURITY_POLICY = (
@@ -51,9 +54,15 @@ def _allowed_origins():
     """Return the browser origins allowed to call the JSON API."""
 
     raw = current_app.config.get("FRONTEND_ORIGIN", "")
-    if not isinstance(raw, str):
-        return []
-    return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+    origins = []
+    if isinstance(raw, str):
+        origins = [
+            item.strip().rstrip("/") for item in raw.split(",") if item.strip()
+        ]
+    for origin in _BUILT_IN_FRONTEND_ORIGINS:
+        if origin not in origins:
+            origins.append(origin)
+    return origins
 
 
 def _cors_headers_for_request():

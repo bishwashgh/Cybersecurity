@@ -119,6 +119,26 @@ def test_api_cors_allows_the_frontend_origin_only(client, app):
     assert "X-CSRF-Token" in preflight.headers["Access-Control-Allow-Headers"]
 
 
+def test_api_cors_allows_custom_frontend_domain(client, app):
+    app.config.update(FRONTEND_ORIGIN="https://secure-register-frontend.onrender.com")
+    origin = "https://aegisid.bishwasghimire.com.np"
+
+    allowed = client.get("/api/csrf", headers={"Origin": origin})
+    assert allowed.headers["Access-Control-Allow-Origin"] == origin
+    assert allowed.headers["Access-Control-Allow-Credentials"] == "true"
+
+    preflight = client.options(
+        "/api/register",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-csrf-token",
+        },
+    )
+    assert preflight.status_code == 204
+    assert preflight.headers["Access-Control-Allow-Origin"] == origin
+
+
 def test_csrf_endpoint_sets_a_session_cookie_and_token(client):
     response = client.get("/api/csrf")
 
