@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api.js";
+import { startCheckEmailSession } from "../lib/checkEmailSession.js";
 import { useTitle } from "../lib/useTitle.js";
 import Captcha from "../components/Captcha.jsx";
 import PasswordInput from "../components/PasswordInput.jsx";
@@ -63,8 +64,10 @@ export default function Register() {
             });
 
             if (result.status === 202 || result.status === 201) {
+                const cleanEmail = email.trim();
+                startCheckEmailSession(cleanEmail);
                 navigate("/check-email", {
-                    state: { email: email.trim() },
+                    state: { email: cleanEmail },
                 });
                 return;
             }

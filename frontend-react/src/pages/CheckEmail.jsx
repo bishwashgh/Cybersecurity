@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { api } from "../lib/api.js";
+import {
+    clearCheckEmailSession,
+    readCheckEmailSession,
+} from "../lib/checkEmailSession.js";
 import { useTitle } from "../lib/useTitle.js";
 
 const RESEND_COOLDOWN_SECONDS = 180;
@@ -11,37 +15,28 @@ function formatCountdown(totalSeconds) {
     return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-function readStoredEmail(state) {
-    const stateEmail = state && state.email;
-    if (stateEmail) {
-        return stateEmail.trim();
-    }
-    try {
-        return window.sessionStorage.getItem("aegis_check_email") || "";
-    } catch {
-        return "";
-    }
-}
-
-export default function CheckEmail() {
+function CheckEmailContent({ session }) {
     useTitle("Check your email | AegisID");
-    const location = useLocation();
-    const [email] = useState(() => readStoredEmail(location.state));
+    const navigate = useNavigate();
+    const email = session.email;
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const [secondsLeft, setSecondsLeft] = useState(RESEND_COOLDOWN_SECONDS);
 
     useEffect(() => {
-        if (!email) {
-            return;
+        const timeLeft = session.expiresAt - Date.now();
+        if (timeLeft <= 0) {
+            clearCheckEmailSession();
+            navigate("/register", { replace: true });
+            return undefined;
         }
-        try {
-            window.sessionStorage.setItem("aegis_check_email", email);
-        } catch {
-            // The email still works for this page view.
-        }
-    }, [email]);
+        const timer = window.setTimeout(() => {
+            clearCheckEmailSession();
+            navigate("/register", { replace: true });
+        }, timeLeft);
+        return () => window.clearTimeout(timer);
+    }, [navigate, session.expiresAt]);
 
     useEffect(() => {
         if (secondsLeft <= 0) {
@@ -56,10 +51,6 @@ export default function CheckEmail() {
     async function onResend(event) {
         event.preventDefault();
         if (busy || secondsLeft > 0) {
-            return;
-        }
-        if (!email) {
-            setError("Go back to create account and register again.");
             return;
         }
 
@@ -145,4 +136,14 @@ export default function CheckEmail() {
             </form>
         </section>
     );
+}
+
+export default function CheckEmail() {
+    const [session] = useState(() => readCheckEmailSession());
+
+    if (!session) {
+        return <Navigate to="/register" replace />;
+    }
+
+    return <CheckEmailContent session={session} />;
 }
