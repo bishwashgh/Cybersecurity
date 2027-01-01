@@ -46,6 +46,16 @@ services:
       # this origin only and uses SameSite=None cookies for it.
       - key: FRONTEND_ORIGIN
         value: https://secure-register-frontend.onrender.com
+      # Public React address used in verification email links.
+      - key: FRONTEND_URL
+        value: https://secure-register-frontend.onrender.com
+      # Resend API key. Render asks for this value during Blueprint setup.
+      - key: RESEND_API_KEY
+        sync: false
+      # Sender on a domain verified in Resend. For a test, the default
+      # onboarding address sends only to the Resend account owner email.
+      - key: EMAIL_FROM
+        value: "AegisID <onboarding@resend.dev>"
       # Render fills DATABASE_URL from the database above.
       - key: DATABASE_URL
         fromDatabase:

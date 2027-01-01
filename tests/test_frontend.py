@@ -87,6 +87,8 @@ def test_react_frontend_app_and_proxy_server_exist():
         "Home.jsx",
         "Register.jsx",
         "Registered.jsx",
+        "CheckEmail.jsx",
+        "VerifyEmail.jsx",
         "Login.jsx",
         "Profile.jsx",
         "ChangePassword.jsx",
@@ -114,6 +116,16 @@ def test_react_register_page_has_all_three_captcha_modes():
     assert '\"/api/register\"' in register
     assert "PasswordStrength" in register
     assert "Captcha" in register
+    assert 'id="email"' in register
+    assert "/check-email" in register
+    check_email = (REACT_DIR / "src" / "pages" / "CheckEmail.jsx").read_text(
+        encoding="utf-8"
+    )
+    verify_email = (REACT_DIR / "src" / "pages" / "VerifyEmail.jsx").read_text(
+        encoding="utf-8"
+    )
+    assert "/api/resend-verification" in check_email
+    assert "/api/verify-email" in verify_email
 
 
 def test_react_has_mfa_and_store_pages_and_calls():
@@ -131,6 +143,8 @@ def test_react_has_mfa_and_store_pages_and_calls():
     assert '\"/api/mfa/disable\"' in profile
     assert "qrPath" in profile
     assert "recentActivity" in profile
+    assert "check-email" in app_file
+    assert "verify-email" in app_file
     assert '\"/api/store/products\"' in store
     assert '\"/api/store/cart\"' in store
     assert '\"/api/store/checkout\"' in cart

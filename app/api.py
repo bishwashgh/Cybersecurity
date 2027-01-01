@@ -13,7 +13,7 @@ from datetime import timezone
 import psycopg
 from flask import Blueprint, current_app, jsonify, request, session
 
-from . import db, mfa
+from . import db, emails, mfa
 from .captcha import (
     CAPTCHA_KINDS,
     DEFAULT_KIND,
@@ -55,6 +55,7 @@ from .security import csrf_is_valid, get_csrf_token
 from .security_events import log_event, recent_events
 from .validation import (
     USERNAME_PATTERN,
+    validate_email,
     validate_password_change,
     validate_registration,
 )
@@ -96,7 +97,7 @@ def _current_user(db_connection):
         return None
 
     user = db_connection.execute(
-        "SELECT id, username, password_hash, created_at, session_version, "
+        "SELECT id, username, email, password_hash, created_at, session_version, "
         "mfa_enabled, mfa_secret, mfa_pending_secret, mfa_pending_expires, "
         "mfa_last_step FROM users WHERE id = %s",
         (user_id,),
@@ -114,6 +115,7 @@ def _current_user(db_connection):
 def _account_payload(user, activity=None):
     return {
         "username": user["username"],
+        "email": user["email"] or "",
         "createdAt": user["created_at"].astimezone(timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         ),
@@ -215,13 +217,18 @@ def new_captcha():
 
 @api_bp.post("/register")
 def register():
-    """Check the form and the CAPTCHA, then create the account."""
+    """Check the form and CAPTCHA, then send a verification email.
+
+    No account is created yet. The account is created only when the user
+    opens the link in the email and the token is valid.
+    """
 
     if not _csrf_ok():
         return _csrf_error()
 
     data = _body()
     username = _text(data, "username")
+    email = _text(data, "email")
     password = _text(data, "password")
     confirm_password = _text(data, "confirm_password")
     captcha_token = _text(data, "captcha_token")
@@ -248,61 +255,288 @@ def register():
         )
 
     # 2. Apply the server-side input rules.
-    errors = validate_registration(username, password, confirm_password)
+    errors = validate_registration(username, email, password, confirm_password)
     if errors:
         return jsonify(errors=errors), 422
 
     clean_username = username.strip()
     normalized_username = clean_username.casefold()
+    clean_email = email.strip()
+    normalized_email = clean_email.casefold()
     connection = db.get_db()
 
-    existing = connection.execute(
-        "SELECT 1 FROM users WHERE username_normalized = %s",
-        (normalized_username,),
+    duplicate_errors = {}
+    username_taken = connection.execute(
+        "SELECT 1 FROM users WHERE username_normalized = %s "
+        "UNION ALL SELECT 1 FROM email_verifications "
+        "WHERE username_normalized = %s LIMIT 1",
+        (normalized_username, normalized_username),
     ).fetchone()
-    if existing is not None:
+    if username_taken is not None:
+        duplicate_errors["username"] = (
+            "That username is already taken. Choose another one."
+        )
+    email_taken = connection.execute(
+        "SELECT 1 FROM users WHERE email_normalized = %s "
+        "UNION ALL SELECT 1 FROM email_verifications "
+        "WHERE email_normalized = %s LIMIT 1",
+        (normalized_email, normalized_email),
+    ).fetchone()
+    if email_taken is not None:
+        duplicate_errors["email"] = (
+            "That email address is already in use. Use another one."
+        )
+    if duplicate_errors:
+        return jsonify(errors=duplicate_errors), 422
+
+    password_hash = hash_password(password)
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    try:
+        connection.execute(
+            "DELETE FROM email_verifications WHERE expires_at <= %s", (now,)
+        )
+        connection.execute(
+            "INSERT INTO email_verifications ("
+            "username, username_normalized, email, email_normalized, "
+            "password_hash, token_hash, expires_at"
+            ") VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (
+                clean_username,
+                normalized_username,
+                clean_email,
+                normalized_email,
+                password_hash,
+                emails.verification_token_hash(token, _secret_key()),
+                now + emails.VERIFICATION_TTL_SECONDS,
+            ),
+        )
+    except psycopg.errors.UniqueViolation:
+        connection.rollback()
         return (
             jsonify(
                 errors={
-                    "username": "That username is already taken. Choose another one."
+                    "username": (
+                        "That username or email is already in use. "
+                        "Choose another one."
+                    )
                 }
             ),
             422,
         )
 
-    password_hash = hash_password(password)
+    verify_url = (
+        f"{current_app.config['FRONTEND_URL'].rstrip('/')}"
+        f"/verify-email?token={token}"
+    )
     try:
-        row = connection.execute(
-            "INSERT INTO users (username, username_normalized, password_hash) "
-            "VALUES (%s, %s, %s) RETURNING id",
-            (clean_username, normalized_username, password_hash),
+        emails.send_verification_email(clean_email, clean_username, verify_url)
+    except emails.EmailError:
+        connection.rollback()
+        return (
+            jsonify(
+                error=(
+                    "Could not send the verification email. "
+                    "Try again in a moment."
+                )
+            ),
+            503,
+        )
+
+    log_event(
+        connection,
+        "Verification email sent",
+        username=clean_username,
+    )
+    connection.commit()
+    response = jsonify(
+        message=(
+            f"Check {clean_email} for the verification link. "
+            "Open the link to create your account."
+        ),
+        email=clean_email,
+    )
+    response.status_code = 202
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@api_bp.post("/verify-email")
+def verify_email():
+    """Create the account when the emailed link token is valid."""
+
+    if not _csrf_ok():
+        return _csrf_error()
+
+    token = _text(_body(), "token")
+    if not token or len(token) > 200:
+        return (
+            jsonify(error="This verification link is not valid."),
+            422,
+        )
+
+    connection = db.get_db()
+    token_hash = emails.verification_token_hash(token, _secret_key())
+    row = connection.execute(
+        "SELECT id, username, username_normalized, email, "
+        "email_normalized, password_hash, expires_at "
+        "FROM email_verifications WHERE token_hash = %s",
+        (token_hash,),
+    ).fetchone()
+    if row is None:
+        return (
+            jsonify(
+                error=(
+                    "This verification link is not valid or was already used. "
+                    "Request a new email."
+                )
+            ),
+            422,
+        )
+    if row["expires_at"] <= time.time():
+        connection.execute(
+            "DELETE FROM email_verifications WHERE id = %s", (row["id"],)
+        )
+        connection.commit()
+        return (
+            jsonify(
+                error=(
+                    "This verification link has expired. "
+                    "Request a new email."
+                )
+            ),
+            422,
+        )
+
+    username_taken = connection.execute(
+        "SELECT 1 FROM users WHERE username_normalized = %s "
+        "OR email_normalized = %s LIMIT 1",
+        (row["username_normalized"], row["email_normalized"]),
+    ).fetchone()
+    if username_taken is not None:
+        connection.execute(
+            "DELETE FROM email_verifications WHERE id = %s", (row["id"],)
+        )
+        connection.commit()
+        return (
+            jsonify(
+                error=(
+                    "That username or email address is already in use. "
+                    "Choose another one."
+                )
+            ),
+            422,
+        )
+
+    try:
+        user = connection.execute(
+            "INSERT INTO users ("
+            "username, username_normalized, email, email_normalized, password_hash"
+            ") VALUES (%s, %s, %s, %s, %s) RETURNING id",
+            (
+                row["username"],
+                row["username_normalized"],
+                row["email"],
+                row["email_normalized"],
+                row["password_hash"],
+            ),
         ).fetchone()
-        remember_password(connection, row["id"], password_hash)
+        remember_password(connection, user["id"], row["password_hash"])
         log_event(
             connection,
             "Account created",
-            user_id=row["id"],
-            username=clean_username,
+            user_id=user["id"],
+            username=row["username"],
+            detail="Email verified",
+        )
+        connection.execute(
+            "DELETE FROM email_verifications WHERE id = %s", (row["id"],)
         )
         connection.commit()
     except psycopg.errors.UniqueViolation:
         connection.rollback()
         return (
             jsonify(
-                errors={
-                    "username": "That username is already taken. Choose another one."
-                }
+                error=(
+                    "That username or email address is already in use. "
+                    "Choose another one."
+                )
             ),
             422,
         )
 
     return (
         jsonify(
-            message=f"Account created. Welcome, {clean_username}!",
-            username=clean_username,
+            message=f"Account created. Welcome, {row['username']}!",
+            username=row["username"],
+            email=row["email"],
         ),
         201,
     )
+
+
+@api_bp.post("/resend-verification")
+def resend_verification():
+    """Send a new verification link for a pending registration."""
+
+    if not _csrf_ok():
+        return _csrf_error()
+
+    email = _text(_body(), "email")
+    email_error = validate_email(email)
+    if email_error:
+        return jsonify(errors={"email": email_error}), 422
+
+    clean_email = email.strip()
+    normalized_email = clean_email.casefold()
+    connection = db.get_db()
+    now = time.time()
+    limit_key = emails.verification_token_hash(normalized_email, _secret_key())
+    if not check_rate_limit(
+        connection, f"resend-verification:{limit_key}", 3, 600, now
+    ):
+        return _too_many()
+
+    row = connection.execute(
+        "SELECT id, username FROM email_verifications "
+        "WHERE email_normalized = %s",
+        (normalized_email,),
+    ).fetchone()
+    message = (
+        "If that email has a pending account, we sent a new verification link."
+    )
+    if row is None:
+        return jsonify(message=message)
+
+    token = secrets.token_urlsafe(32)
+    connection.execute(
+        "UPDATE email_verifications SET token_hash = %s, expires_at = %s "
+        "WHERE id = %s",
+        (
+            emails.verification_token_hash(token, _secret_key()),
+            now + emails.VERIFICATION_TTL_SECONDS,
+            row["id"],
+        ),
+    )
+    verify_url = (
+        f"{current_app.config['FRONTEND_URL'].rstrip('/')}"
+        f"/verify-email?token={token}"
+    )
+    try:
+        emails.send_verification_email(clean_email, row["username"], verify_url)
+    except emails.EmailError:
+        connection.rollback()
+        return (
+            jsonify(
+                error=(
+                    "Could not send the verification email. "
+                    "Try again in a moment."
+                )
+            ),
+            503,
+        )
+    connection.commit()
+    return jsonify(message=message)
 
 
 @api_bp.post("/login")

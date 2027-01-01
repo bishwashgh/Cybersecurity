@@ -30,9 +30,12 @@ size, SQL uses only parameter markers, every form and the CAPTCHA refresh
 carry a per-session CSRF token, session cookies use safe flags, security
 headers are sent on every reply, and a password change ends other sessions.
 
-**Step 8 is complete:** final interface polish. All features are built.
-Error pages use the site design, pages have a skip link, and the error
-messages have one clear style.
+**Step 8 is complete:** final interface polish. Error pages use the site
+design, pages have a skip link, and the error messages have one clear style.
+
+**Step 9 is complete:** email verification before account creation. The form
+asks for a required email address. Resend sends a verification link to that
+email. The account is created only when the user opens the link.
 
 ## Project layout
 
@@ -44,6 +47,7 @@ messages have one clear style.
 │   ├── captcha_routes.py    # CAPTCHA image files at /captcha/*
 │   ├── captcha.py           # Text, image-pick and swipe-puzzle CAPTCHA
 │   ├── db.py                # PostgreSQL connection and table definitions
+│   ├── emails.py            # Verification email delivery through Resend
 │   ├── errors.py            # JSON replies for HTTP errors
 │   ├── health.py            # /health check for Render and uptime monitors
 │   ├── login_lock.py        # Failed sign-in counts and temporary locks
@@ -74,11 +78,13 @@ messages have one clear style.
 │       │   ├── GuestOnly.jsx    # Sends signed-in users to the profile page
 │       │   ├── Captcha.jsx      # Text, image-pick and swipe CAPTCHA widget
 │       │   └── PasswordStrength.jsx # Strength bar and tips
-│       └── pages/           # Home, Register, Registered, Login, Profile,
-│                            # ChangePassword, Store, Cart, Orders
+│       └── pages/           # Home, Register, CheckEmail, VerifyEmail,
+│                            # Registered, Login, Profile, ChangePassword,
+│                            # Store, Cart, Orders
 ├── tests/
 │   ├── conftest.py          # Test app, clean test database and API helpers
 │   ├── test_register.py     # Feature 1 tests
+│   ├── test_email_verification.py # Email verification tests
 │   ├── test_password_strength.py # Feature 2 tests
 │   ├── test_captcha.py      # Feature 3 tests (text CAPTCHA)
 │   ├── test_captcha_kinds.py # Image-pick and swipe-puzzle CAPTCHA tests
@@ -156,6 +162,9 @@ For a non-default configuration, set these environment variables:
 | `SECRET_KEY` | Signs session cookies and keys CAPTCHA answer hashes. Set a long random value outside local development. |
 | `SESSION_COOKIE_SECURE=1` | Sends session cookies only over HTTPS. Leave it off for local HTTP. |
 | `FLASK_DEBUG=1` | Turns on Flask debug mode. Use only on your own machine. |
+| `RESEND_API_KEY` | API key from <https://resend.com>. It sends the verification email. |
+| `EMAIL_FROM` | Sender address for Resend, such as `AegisID <no-reply@your-domain.com>`. The domain must be verified in Resend. The default `AegisID <onboarding@resend.dev>` can send test mail to the email of the Resend account owner. |
+| `FRONTEND_URL` | Public address of the React site. The verification link points here. The default is `FRONTEND_ORIGIN`, or `http://localhost:5173` for local work. |
 
 The local `psql` commands in the manual test scripts below use
 `PGPASSWORD=postgres psql -h localhost -U postgres -d secure_register`.
@@ -214,6 +223,10 @@ The frontend static site has these settings in `render.yaml`:
 
 The Python service answers `GET /health` with a database check. It also has
 `FRONTEND_ORIGIN` set to `https://secure-register-frontend.onrender.com`.
+Set `RESEND_API_KEY` and `EMAIL_FROM` on the Python service in Render to
+send verification email. Set `FRONTEND_URL` to the public frontend address
+so the link opens the React site. `render.yaml` prompts for the Resend key
+when you create the Blueprint.
 
 A static site has no server to proxy API calls. The browser calls the Python
 API directly at `VITE_API_URL`, so the call is cross-origin. The Python
@@ -692,6 +705,46 @@ PostgreSQL database still has its own expiry date.
    and a reused password. Each message should say what is wrong in plain
    words.
 7. Run `pytest`. The Feature 8 tests and all older tests should pass.
+
+## What Step 9 does
+
+1. **Required email field:** the create-account page asks for a username, an
+   email address, a password and a confirmation. The server checks the email
+   format and rejects a duplicate email. The `users` table keeps the email
+   and a lowercase copy for case-insensitive checks.
+2. **Pending registration:** `POST /api/register` does not create a user row.
+   It stores the pending username, email and Argon2id password hash in
+   `email_verifications`, plus a keyed hash of a random token. The token works
+   for 24 hours. The plain token is only in the email link.
+3. **Resend email:** `app/emails.py` calls the Resend HTTPS API to send the
+   link `FRONTEND_URL/verify-email?token=...`. If the send fails, the pending
+   row is removed and the API returns an error. The user can try again.
+4. **Verify page:** opening the link loads the React verification page. It
+   sends the token to `POST /api/verify-email`. For a valid, unused token the
+   server creates the user, saves the first password history row, deletes the
+   pending row and returns HTTP 201. A wrong, used or expired link creates no
+   account.
+5. **Resend link:** the check-email page can ask for a new link through
+   `POST /api/resend-verification`. It is rate-limited, replaces the old token
+   and gives the same reply for a known or unknown email address.
+6. **Local setup:** make a Resend account, verify a sender domain (or use
+   `onboarding@resend.dev` for test mail to your own account email), and set
+   `RESEND_API_KEY` and `EMAIL_FROM` before you start the Flask service.
+
+## Manual test script for Step 9
+
+1. Set `RESEND_API_KEY` and `EMAIL_FROM`, start the backend and the React
+   site, then open `/register`.
+2. Try to submit without an email address or with a bad address. The page
+   should show an email error and no email should be sent.
+3. Register with a real email address that Resend allows. Open
+   `/check-email`. Check that no account exists yet in the database.
+4. Open the link in the email. The verify page should say **Account created**.
+   Now the `users` row exists and the pending row is gone.
+5. Open the same link again. It should fail because the token is single use.
+6. Register again and select **Resend email** on `/check-email`. The old link
+   should stop working and the new link should create the account.
+7. Run `pytest`. The Step 9 tests and all older tests should pass.
 
 ## Notes and limits
 

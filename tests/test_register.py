@@ -14,6 +14,7 @@ from conftest import (
     new_captcha,
     post_json,
     register,
+    verify_last_email,
 )
 
 
@@ -34,6 +35,7 @@ def captcha_row(app, token):
 def register_payload(token, username="alice", password="Correct-Horse-42"):
     return {
         "username": username,
+        "email": f"{username.strip().lower().replace(' ', '.')}@example.com",
         "password": password,
         "confirm_password": password,
         "captcha_token": token,
@@ -121,7 +123,8 @@ def test_captcha_is_single_use_after_success(app, client):
     payload = register_payload(captcha["token"])
 
     first = post_json(client, "/api/register", payload, csrf)
-    assert first.status_code == 201
+    assert first.status_code == 202
+    assert verify_last_email(client).status_code == 201
 
     # Reuse the used token for a second account.
     second = post_json(
@@ -228,10 +231,9 @@ def test_bad_csrf_does_not_use_up_the_captcha(app, client):
 
     # The CAPTCHA was not checked on the bad request, so the original token
     # still works with the real CSRF token.
-    good = post_json(
-        client, "/api/register", register_payload(captcha["token"]), csrf
-    )
-    assert good.status_code == 201
+    good = post_json(client, "/api/register", register_payload(captcha["token"]), csrf)
+    assert good.status_code == 202
+    assert verify_last_email(client).status_code == 201
     assert len(user_rows(app)) == 1
 
 

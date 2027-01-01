@@ -68,6 +68,20 @@ def create_app(test_config=None):
         MAX_CONTENT_LENGTH=16 * 1024,
         MAX_FORM_MEMORY_SIZE=16 * 1024,
         MAX_FORM_PARTS=20,
+        # Verification email delivery with Resend. Leave the key empty to
+        # turn sending off. EMAIL_FROM must be a sender on a domain that is
+        # verified in Resend.
+        RESEND_API_KEY=os.environ.get("RESEND_API_KEY", "").strip(),
+        EMAIL_FROM=os.environ.get(
+            "EMAIL_FROM", "AegisID <onboarding@resend.dev>"
+        ).strip(),
+        # Public address of the React site. The verification link points
+        # here so the browser opens the React page.
+        FRONTEND_URL=(
+            os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
+            or frontend_origin
+            or "http://localhost:5173"
+        ),
     )
 
     if test_config is not None:

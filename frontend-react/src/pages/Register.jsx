@@ -13,6 +13,7 @@ export default function Register() {
     const captchaRef = useRef(null);
 
     const [username, setUsername] = useState("");
+    const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [message, setMessage] = useState("");
@@ -54,14 +55,17 @@ export default function Register() {
         try {
             const result = await api.post("/api/register", {
                 username,
+                email,
                 password,
                 confirm_password: confirmPassword,
                 captcha_token: captcha.token,
                 captcha_answer: captcha.answer,
             });
 
-            if (result.status === 201) {
-                navigate("/registered");
+            if (result.status === 202 || result.status === 201) {
+                navigate("/check-email", {
+                    state: { email: email.trim() },
+                });
                 return;
             }
 
@@ -92,7 +96,9 @@ export default function Register() {
                 <header className="card-head">
                     <h1 id="register-title">Create an account</h1>
                     <p className="intro">
-                        Pick a username and a strong password, then pass a short human check.
+                        Pick a username, add your email and a strong password, then pass
+                        a short human check. We send a verification link to your email.
+                        Your account is created after you open the link.
                     </p>
                 </header>
 
@@ -119,6 +125,26 @@ export default function Register() {
                         />
                         {errors.username && <p className="error">{errors.username}</p>}
                         <p className="help">3 to 20 characters. Use letters, numbers and underscores.</p>
+                    </div>
+
+                    <div className="field">
+                        <label htmlFor="email">Email</label>
+                        <input
+                            type="email"
+                            id="email"
+                            name="email"
+                            maxLength="254"
+                            autoComplete="email"
+                            autoCapitalize="none"
+                            spellCheck="false"
+                            placeholder="alex@example.com"
+                            required
+                            aria-invalid={errors.email ? "true" : undefined}
+                            value={email}
+                            onChange={(event) => setEmail(event.target.value)}
+                        />
+                        {errors.email && <p className="error">{errors.email}</p>}
+                        <p className="help">We send the account verification link to this address.</p>
                     </div>
 
                     <div className="field">
@@ -158,7 +184,7 @@ export default function Register() {
                     {errors.captcha && <p className="error">{errors.captcha}</p>}
 
                     <button type="submit" className="button button-primary button-full" disabled={busy}>
-                        {busy ? "Creating account..." : "Create account"}
+                        {busy ? "Sending verification link..." : "Create account"}
                     </button>
                 </form>
 

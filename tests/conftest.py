@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import captcha as captcha_module  # noqa: E402
 from app import create_app  # noqa: E402
+from app import emails as emails_module  # noqa: E402
 from app.db import get_db  # noqa: E402
 
 TEST_CAPTCHA_CODE = "ZQ7W9K"
@@ -63,11 +64,21 @@ def app(monkeypatch):
         lambda length=captcha_module.CODE_LENGTH: TEST_CAPTCHA_CODE[:length],
     )
     reset_database(TEST_DATABASE_URL)
+    outbox = []
+    monkeypatch.setattr(
+        emails_module,
+        "send_verification_email",
+        lambda to_email, username, verify_url: outbox.append(
+            {"to": to_email, "username": username, "verify_url": verify_url}
+        ),
+    )
     application = create_app(
         {
             "TESTING": True,
             "SECRET_KEY": TEST_SECRET_KEY,
             "DATABASE_URL": TEST_DATABASE_URL,
+            "FRONTEND_URL": "http://localhost:5173",
+            "TEST_OUTBOX": outbox,
         }
     )
     yield application
@@ -110,24 +121,57 @@ def new_captcha(client, csrf, kind="text", previous_token=None):
     return response.get_json()
 
 
+def last_verification_token(client):
+    """Return the token from the newest captured verification email."""
+
+    from urllib.parse import parse_qs, urlparse
+
+    outbox = client.application.config["TEST_OUTBOX"]
+    assert outbox, "No verification email was sent."
+    link = outbox[-1]["verify_url"]
+    token = parse_qs(urlparse(link).query).get("token", [""])[0]
+    assert token
+    return token
+
+
+def verify_token(client, token):
+    """Submit a verification token through the JSON API."""
+
+    csrf = get_csrf(client)
+    return post_json(client, "/api/verify-email", {"token": token}, csrf)
+
+
+def verify_last_email(client):
+    """Verify the newest captured verification email."""
+
+    return verify_token(client, last_verification_token(client))
+
+
 def register(
     client,
     username="alice",
+    email=None,
     password="Correct-Horse-42",
     confirm_password=None,
     captcha_answer=TEST_CAPTCHA_CODE,
 ):
-    """Register an account through the JSON API. This does not sign in."""
+    """Start registration and verify the email link.
+
+    This returns the verify response, so it does not sign in.
+    """
 
     if confirm_password is None:
         confirm_password = password
+    if email is None:
+        email = f"{username.strip().lower().replace(' ', '.')}@example.com"
     csrf = get_csrf(client)
     captcha = new_captcha(client, csrf, "text")
-    return post_json(
+    response = post_json(
         client,
         "/api/register",
         {
             "username": username,
+            "email": email,
             "password": password,
             "confirm_password": confirm_password,
             "captcha_token": captcha["token"],
@@ -135,6 +179,9 @@ def register(
         },
         csrf,
     )
+    if response.status_code != 202:
+        return response
+    return verify_last_email(client)
 
 
 def create_account(client, username="alice", password="Correct-Horse-42"):

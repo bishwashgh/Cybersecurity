@@ -13,6 +13,12 @@ from .password_strength import (
 )
 
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_]{3,20}\Z")
+EMAIL_PATTERN = re.compile(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@"
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+\Z"
+)
+MAX_EMAIL_LENGTH = 254
 
 
 def validate_username(username):
@@ -27,6 +33,19 @@ def validate_username(username):
         return "Username must be 20 characters or fewer."
     if not USERNAME_PATTERN.fullmatch(username):
         return "Use only letters, numbers and underscores in the username."
+    return None
+
+
+def validate_email(email):
+    """Return an error message for a bad email address, or None."""
+
+    if not isinstance(email, str) or not email.strip():
+        return "Enter your email address."
+    email = email.strip()
+    if len(email) > MAX_EMAIL_LENGTH:
+        return f"Email must be {MAX_EMAIL_LENGTH} characters or fewer."
+    if not EMAIL_PATTERN.fullmatch(email):
+        return "Enter a valid email address."
     return None
 
 
@@ -49,7 +68,7 @@ def _password_policy_error(password, username, empty_message):
     return None
 
 
-def validate_registration(username, password, confirm_password):
+def validate_registration(username, email, password, confirm_password):
     """Check all registration fields and return a dictionary of errors.
 
     The length range is checked first so the message is clear. Then the
@@ -62,6 +81,10 @@ def validate_registration(username, password, confirm_password):
     username_error = validate_username(username)
     if username_error:
         errors["username"] = username_error
+
+    email_error = validate_email(email)
+    if email_error:
+        errors["email"] = email_error
 
     password_error = _password_policy_error(
         password, username, "Enter a password."

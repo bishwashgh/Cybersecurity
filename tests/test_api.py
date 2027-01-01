@@ -2,7 +2,11 @@
 
 from app import captcha as captcha_module
 from app.db import get_db
-from conftest import TEST_CAPTCHA_CODE
+from conftest import (
+    TEST_CAPTCHA_CODE,
+    last_verification_token,
+    verify_last_email,
+)
 
 PASSWORD = "Correct-Horse-42"
 NEW_PASSWORD = "Silver-River-84"
@@ -41,6 +45,7 @@ def register(client, username="alice", password=PASSWORD):
         "/api/register",
         {
             "username": username,
+            "email": f"{username}@example.com",
             "password": password,
             "confirm_password": password,
             "captcha_token": captcha["token"],
@@ -48,8 +53,15 @@ def register(client, username="alice", password=PASSWORD):
         },
         csrf,
     )
-    assert response.status_code == 201, response.get_data(as_text=True)
-    return response
+    assert response.status_code == 202, response.get_data(as_text=True)
+    verify = post_json(
+        client,
+        "/api/verify-email",
+        {"token": last_verification_token(client)},
+        get_csrf(client),
+    )
+    assert verify.status_code == 201, verify.get_data(as_text=True)
+    return verify
 
 
 def login(client, username="alice", password=PASSWORD):
@@ -158,6 +170,7 @@ def test_register_api_creates_an_account_and_rejects_reuse(client, app):
         "/api/register",
         {
             "username": "alice",
+            "email": "alice2@example.com",
             "password": PASSWORD,
             "confirm_password": PASSWORD,
             "captcha_token": captcha["token"],
@@ -181,6 +194,7 @@ def test_register_api_rejects_captcha_from_another_session(app):
         "/api/register",
         {
             "username": "alice",
+            "email": "alice@example.com",
             "password": PASSWORD,
             "confirm_password": PASSWORD,
             "captcha_token": captcha["token"],
@@ -202,6 +216,7 @@ def test_register_api_requires_csrf_and_does_not_use_up_captcha_on_bad_csrf(clie
         "/api/register",
         {
             "username": "alice",
+            "email": "alice@example.com",
             "password": PASSWORD,
             "confirm_password": PASSWORD,
             "captcha_token": captcha["token"],
@@ -216,6 +231,7 @@ def test_register_api_requires_csrf_and_does_not_use_up_captcha_on_bad_csrf(clie
         "/api/register",
         {
             "username": "alice",
+            "email": "alice@example.com",
             "password": PASSWORD,
             "confirm_password": PASSWORD,
             "captcha_token": captcha["token"],
@@ -223,7 +239,8 @@ def test_register_api_requires_csrf_and_does_not_use_up_captcha_on_bad_csrf(clie
         },
         csrf,
     )
-    assert good.status_code == 201
+    assert good.status_code == 202
+    assert verify_last_email(client).status_code == 201
 
 
 def test_register_api_rejects_wrong_captcha_and_uses_it_up(client):
@@ -232,6 +249,7 @@ def test_register_api_rejects_wrong_captcha_and_uses_it_up(client):
 
     payload = {
         "username": "alice",
+        "email": "alice@example.com",
         "password": PASSWORD,
         "confirm_password": PASSWORD,
         "captcha_token": captcha["token"],
@@ -264,6 +282,7 @@ def test_register_api_image_captcha(client, monkeypatch):
         "/api/register",
         {
             "username": "carol",
+            "email": "carol@example.com",
             "password": PASSWORD,
             "confirm_password": PASSWORD,
             "captcha_token": captcha["token"],
@@ -271,7 +290,8 @@ def test_register_api_image_captcha(client, monkeypatch):
         },
         csrf,
     )
-    assert response.status_code == 201
+    assert response.status_code == 202
+    assert verify_last_email(client).status_code == 201
 
 
 def test_register_api_swipe_captcha_serves_piece_and_accepts_near_position(
@@ -295,6 +315,7 @@ def test_register_api_swipe_captcha_serves_piece_and_accepts_near_position(
         "/api/register",
         {
             "username": "dave",
+            "email": "dave@example.com",
             "password": PASSWORD,
             "confirm_password": PASSWORD,
             "captcha_token": captcha["token"],
@@ -302,7 +323,8 @@ def test_register_api_swipe_captcha_serves_piece_and_accepts_near_position(
         },
         csrf,
     )
-    assert response.status_code == 201
+    assert response.status_code == 202
+    assert verify_last_email(client).status_code == 201
 
 
 def test_register_api_returns_field_errors(client):
@@ -313,6 +335,7 @@ def test_register_api_returns_field_errors(client):
         "/api/register",
         {
             "username": "a",
+            "email": "not-an-email",
             "password": "short",
             "confirm_password": "other",
             "captcha_token": captcha["token"],
@@ -324,6 +347,7 @@ def test_register_api_returns_field_errors(client):
     assert response.status_code == 422
     errors = response.get_json()["errors"]
     assert "username" in errors
+    assert "email" in errors
     assert "password" in errors
     assert "confirm_password" in errors
 

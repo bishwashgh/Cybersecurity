@@ -22,6 +22,8 @@ SCHEMA = (
         id                  INTEGER     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         username            TEXT        NOT NULL,
         username_normalized TEXT        NOT NULL UNIQUE,
+        email               TEXT,
+        email_normalized    TEXT,
         password_hash       TEXT        NOT NULL,
         session_version     INTEGER     NOT NULL DEFAULT 0,
         mfa_enabled         BOOLEAN     NOT NULL DEFAULT FALSE,
@@ -31,6 +33,26 @@ SCHEMA = (
         mfa_last_step       BIGINT,
         created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
     )
+    """,
+    # A new account waits here until the user opens the link in the
+    # verification email. The token is stored as a keyed hash only. The row
+    # is deleted when the account is created or the link expires.
+    """
+    CREATE TABLE IF NOT EXISTS email_verifications (
+        id                  INTEGER     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        username            TEXT        NOT NULL,
+        username_normalized TEXT        NOT NULL UNIQUE,
+        email               TEXT        NOT NULL,
+        email_normalized    TEXT        NOT NULL UNIQUE,
+        password_hash       TEXT        NOT NULL,
+        token_hash          TEXT        NOT NULL UNIQUE,
+        expires_at          DOUBLE PRECISION NOT NULL,
+        created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_email_verifications_expires_at
+        ON email_verifications (expires_at)
     """,
     # CAPTCHA records live on the server. Only a keyed hash of the answer is
     # stored, plus the PNG image that the browser fetches.
@@ -273,6 +295,16 @@ def init_db():
     )
     connection.execute(
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_last_step BIGINT"
+    )
+
+    # Accounts made before email verification have no email columns.
+    connection.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT")
+    connection.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_normalized TEXT"
+    )
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_normalized "
+        "ON users (email_normalized) WHERE email_normalized IS NOT NULL"
     )
 
     # Accounts made before Step 7 have no session_version column. The fixed
