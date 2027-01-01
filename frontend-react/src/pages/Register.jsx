@@ -106,7 +106,7 @@ export default function Register() {
 
                 <form onSubmit={onSubmit} noValidate>
                     <div className="field">
-                        <label htmlFor="username">Username</label>
+                        <label htmlFor="username">Username <span className="required-mark" aria-hidden="true">*</span></label>
                         <input
                             type="text"
                             id="username"
@@ -128,7 +128,7 @@ export default function Register() {
                     </div>
 
                     <div className="field">
-                        <label htmlFor="email">Email</label>
+                        <label htmlFor="email">Email <span className="required-mark" aria-hidden="true">*</span></label>
                         <input
                             type="email"
                             id="email"
@@ -148,7 +148,7 @@ export default function Register() {
                     </div>
 
                     <div className="field">
-                        <label htmlFor="password">Password</label>
+                        <label htmlFor="password">Password <span className="required-mark" aria-hidden="true">*</span></label>
                         <PasswordInput
                             id="password"
                             name="password"
@@ -165,7 +165,7 @@ export default function Register() {
                     </div>
 
                     <div className="field">
-                        <label htmlFor="confirm_password">Confirm password</label>
+                        <label htmlFor="confirm_password">Confirm password <span className="required-mark" aria-hidden="true">*</span></label>
                         <PasswordInput
                             id="confirm_password"
                             name="confirm_password"
