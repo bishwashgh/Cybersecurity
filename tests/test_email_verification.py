@@ -247,7 +247,7 @@ def test_failed_email_send_leaves_no_pending_account(app, client, monkeypatch):
     assert table_rows(app, "users") == []
 
 
-def test_brevo_request_uses_api_key_and_sender(monkeypatch):
+def capture_brevo_request(monkeypatch, email_from):
     captured = {}
 
     class FakeReply:
@@ -272,7 +272,7 @@ def test_brevo_request_uses_api_key_and_sender(monkeypatch):
     test_app = Flask("email-test")
     test_app.config.update(
         BREVO_API_KEY="xkeysib-test",
-        EMAIL_FROM="AegisID <sender@gmail.com>",
+        EMAIL_FROM=email_from,
         FRONTEND_URL="https://example.com",
     )
     with test_app.app_context():
@@ -281,12 +281,19 @@ def test_brevo_request_uses_api_key_and_sender(monkeypatch):
             "alice",
             "https://example.com/verify-email?token=abc",
         )
+    return captured
+
+
+def test_brevo_request_uses_api_key_and_sender(monkeypatch):
+    captured = capture_brevo_request(
+        monkeypatch, "AegisID <no-reply@bishwasghimire.com.np>"
+    )
 
     assert captured["url"] == "https://api.brevo.com/v3/smtp/email"
     assert captured["headers"]["api-key"] == "xkeysib-test"
     assert captured["payload"]["sender"] == {
         "name": "AegisID",
-        "email": "sender@gmail.com",
+        "email": "no-reply@bishwasghimire.com.np",
     }
     assert captured["payload"]["to"] == [{"email": "user@gmail.com"}]
     assert "htmlContent" in captured["payload"]
@@ -298,6 +305,15 @@ def test_brevo_request_uses_api_key_and_sender(monkeypatch):
         '<img src="https://example.com/aegisid-logo.png" alt="AegisID"'
         in captured["payload"]["htmlContent"]
     )
+
+
+def test_brevo_replaces_free_email_sender_with_authenticated_domain(monkeypatch):
+    captured = capture_brevo_request(monkeypatch, "AegisID <sender@gmail.com>")
+
+    assert captured["payload"]["sender"] == {
+        "name": "AegisID",
+        "email": "no-reply@bishwasghimire.com.np",
+    }
 
 
 def test_verify_and_resend_need_a_valid_csrf_token(app, client):

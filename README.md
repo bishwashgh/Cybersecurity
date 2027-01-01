@@ -163,7 +163,7 @@ For a non-default configuration, set these environment variables:
 | `SESSION_COOKIE_SECURE=1` | Sends session cookies only over HTTPS. Leave it off for local HTTP. |
 | `FLASK_DEBUG=1` | Turns on Flask debug mode. Use only on your own machine. |
 | `BREVO_API_KEY` | API key from <https://www.brevo.com>. It sends the verification email. |
-| `EMAIL_FROM` | Sender address for Brevo, such as `AegisID <no-reply@your-domain.com>`. Brevo must verify this sender address or its domain first. You can also verify a Gmail address in Brevo and use it as the sender. |
+| `EMAIL_FROM` | Sender address for Brevo, such as `AegisID <no-reply@your-domain.com>`. Brevo must verify this sender address or its domain first. Do not use a free address such as `@gmail.com`: Gmail puts those messages in spam because `gmail.com` cannot be authenticated. The app replaces a free sender with `no-reply@bishwasghimire.com.np`. |
 | `FRONTEND_URL` | Public address of the React site. The verification link points here. The default is `FRONTEND_ORIGIN`, or `http://localhost:5173` for local work. |
 
 The local `psql` commands in the manual test scripts below use
@@ -729,9 +729,11 @@ PostgreSQL database still has its own expiry date.
 5. **Resend link:** the check-email page can ask for a new link through
    `POST /api/resend-verification`. It is rate-limited, replaces the old token
    and gives the same reply for a known or unknown email address.
-6. **Local setup:** make a Brevo account, verify a sender address (a Gmail
-   address is fine for a test), and set `BREVO_API_KEY` and `EMAIL_FROM`
-   before you start the Flask service.
+6. **Local setup:** make a Brevo account, authenticate your domain and its
+   DKIM and DMARC records, then set `BREVO_API_KEY` and `EMAIL_FROM` to an
+   address on that domain before you start the Flask service. Do not use a
+   Gmail address: Gmail puts mail from a `@gmail.com` sender in spam when
+   Brevo sends it.
 
 ## Manual test script for Step 9
 

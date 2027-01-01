@@ -52,9 +52,9 @@ services:
       # Brevo API key. Render asks for this value during Blueprint setup.
       - key: BREVO_API_KEY
         sync: false
-      # Sender address verified in Brevo, such as
-      # "AegisID <your.name@gmail.com>". Render asks for this value during
-      # Blueprint setup.
+      # Sender address on the domain authenticated in Brevo, such as
+      # "AegisID <no-reply@bishwasghimire.com.np>". Render asks for this
+      # value during Blueprint setup. Do not use a Gmail address here.
       - key: EMAIL_FROM
         sync: false
       # Render fills DATABASE_URL from the database above.

@@ -19,6 +19,20 @@ BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 VERIFICATION_TTL_SECONDS = 24 * 60 * 60
 REQUEST_TIMEOUT_SECONDS = 10
 
+# Gmail and other free email domains cannot be authenticated with Brevo.
+# Gmail quarantines those messages, so use the verified site domain instead.
+FREE_EMAIL_DOMAINS = (
+    "gmail.com",
+    "googlemail.com",
+    "yahoo.com",
+    "yahoo.co.uk",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "icloud.com",
+)
+AUTHENTICATED_SENDER_EMAIL = "no-reply@bishwasghimire.com.np"
+
 
 class EmailError(Exception):
     """The email service did not accept the message."""
@@ -57,6 +71,16 @@ def send_verification_email(to_email, username, verify_url):
         raise EmailError("EMAIL_FROM is not a valid sender address.")
     if not sender_name:
         sender_name = "AegisID"
+
+    sender_domain = sender_email.rsplit("@", 1)[-1].lower()
+    if sender_domain in FREE_EMAIL_DOMAINS:
+        current_app.logger.warning(
+            "EMAIL_FROM uses a free email address (%s). Using %s instead "
+            "so Gmail does not send the message to spam.",
+            sender_email,
+            AUTHENTICATED_SENDER_EMAIL,
+        )
+        sender_email = AUTHENTICATED_SENDER_EMAIL
 
     frontend_url = (
         (current_app.config.get("FRONTEND_URL") or "").strip().rstrip("/")
