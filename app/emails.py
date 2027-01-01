@@ -41,10 +41,16 @@ def send_verification_email(to_email, username, verify_url):
     api_key = (current_app.config.get("BREVO_API_KEY") or "").strip()
     sender = (current_app.config.get("EMAIL_FROM") or "").strip()
     if not api_key or not sender:
+        current_app.logger.warning(
+            "Brevo email is not configured: set BREVO_API_KEY and EMAIL_FROM."
+        )
         raise EmailError("Email delivery is not configured.")
 
     sender_name, sender_email = parseaddr(sender)
     if not sender_email or "@" not in sender_email:
+        current_app.logger.warning(
+            "EMAIL_FROM is not a valid sender address: %s", sender
+        )
         raise EmailError("Email sender is not valid.")
     if not sender_name:
         sender_name = "AegisID"
@@ -89,5 +95,16 @@ def send_verification_email(to_email, username, verify_url):
         with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as reply:
             if not 200 <= reply.status < 300:
                 raise EmailError("Brevo rejected the email.")
-    except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as error:
+    except urllib.error.HTTPError as error:
+        detail = ""
+        try:
+            detail = error.read().decode("utf-8", "replace")[:300]
+        except OSError:
+            pass
+        current_app.logger.warning(
+            "Brevo email failed with status %s: %s", error.code, detail
+        )
+        raise EmailError("Could not send the email.") from error
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        current_app.logger.warning("Brevo email request failed: %s", error)
         raise EmailError("Could not send the email.") from error
