@@ -44,14 +44,17 @@ def send_verification_email(to_email, username, verify_url):
         current_app.logger.warning(
             "Brevo email is not configured: set BREVO_API_KEY and EMAIL_FROM."
         )
-        raise EmailError("Email delivery is not configured.")
+        raise EmailError(
+            "Email delivery is not configured on the server. "
+            "Set BREVO_API_KEY and EMAIL_FROM."
+        )
 
     sender_name, sender_email = parseaddr(sender)
     if not sender_email or "@" not in sender_email:
         current_app.logger.warning(
             "EMAIL_FROM is not a valid sender address: %s", sender
         )
-        raise EmailError("Email sender is not valid.")
+        raise EmailError("EMAIL_FROM is not a valid sender address.")
     if not sender_name:
         sender_name = "AegisID"
 
@@ -96,15 +99,27 @@ def send_verification_email(to_email, username, verify_url):
             if not 200 <= reply.status < 300:
                 raise EmailError("Brevo rejected the email.")
     except urllib.error.HTTPError as error:
-        detail = ""
+        raw = ""
         try:
-            detail = error.read().decode("utf-8", "replace")[:300]
+            raw = error.read().decode("utf-8", "replace")[:300]
         except OSError:
             pass
         current_app.logger.warning(
-            "Brevo email failed with status %s: %s", error.code, detail
+            "Brevo email failed with status %s: %s", error.code, raw
         )
-        raise EmailError("Could not send the email.") from error
+        brevo_message = raw.strip()
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict) and parsed.get("message"):
+                brevo_message = str(parsed["message"])
+        except ValueError:
+            pass
+        if len(brevo_message) > 200:
+            brevo_message = brevo_message[:200]
+        raise EmailError(
+            f"Brevo rejected the email (HTTP {error.code}: {brevo_message})."
+        ) from error
     except (urllib.error.URLError, OSError, ValueError) as error:
         current_app.logger.warning("Brevo email request failed: %s", error)
-        raise EmailError("Could not send the email.") from error
+        reason = getattr(error, "reason", error)
+        raise EmailError(f"Could not reach Brevo: {reason}.") from error

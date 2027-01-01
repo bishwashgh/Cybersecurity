@@ -331,12 +331,12 @@ def register():
     )
     try:
         emails.send_verification_email(clean_email, clean_username, verify_url)
-    except emails.EmailError:
+    except emails.EmailError as error:
         connection.rollback()
         return (
             jsonify(
                 error=(
-                    "Could not send the verification email. "
+                    f"Could not send the verification email. {error} "
                     "Try again in a moment."
                 )
             ),
@@ -524,12 +524,12 @@ def resend_verification():
     )
     try:
         emails.send_verification_email(clean_email, row["username"], verify_url)
-    except emails.EmailError:
+    except emails.EmailError as error:
         connection.rollback()
         return (
             jsonify(
                 error=(
-                    "Could not send the verification email. "
+                    f"Could not send the verification email. {error} "
                     "Try again in a moment."
                 )
             ),
