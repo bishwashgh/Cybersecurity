@@ -45,6 +45,10 @@ export default function Store() {
     }, []);
 
     async function addToCart(product) {
+        if (!signedIn) {
+            navigate("/login");
+            return;
+        }
         setMessage("");
         setError("");
         setBusyId(product.id);
@@ -55,7 +59,7 @@ export default function Store() {
             });
             if (result.status === 401) {
                 setSignedIn(false);
-                setError("Sign in to add items to your cart.");
+                navigate("/login");
                 return;
             }
             if (result.ok && result.data) {
