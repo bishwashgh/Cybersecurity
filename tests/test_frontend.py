@@ -137,6 +137,9 @@ def test_react_register_page_has_all_three_captcha_modes():
     )
     assert "/api/resend-verification" in check_email
     assert "/api/verify-email" in verify_email
+    assert "You are verified" in check_email
+    assert "aegis_email_verified" in check_email
+    assert "aegis_email_verified" in verify_email
 
 
 def test_react_has_mfa_and_store_pages_and_calls():

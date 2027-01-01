@@ -27,6 +27,17 @@ export default function VerifyEmail() {
             if (result.status === 201) {
                 setUsername((result.data && result.data.username) || "");
                 setStatus("success");
+                const email = (result.data && result.data.email) || "";
+                if (email) {
+                    try {
+                        window.localStorage.setItem(
+                            "aegis_email_verified",
+                            JSON.stringify({ email, verifiedAt: Date.now() })
+                        );
+                    } catch {
+                        // The verified page still shows.
+                    }
+                }
                 return;
             }
             setStatus("error");

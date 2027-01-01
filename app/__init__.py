@@ -38,6 +38,17 @@ def create_app(test_config=None):
     # address to allow CORS from that site only. Cross-origin cookies need
     # SameSite=None, and browsers accept them only over HTTPS.
     frontend_origin = os.environ.get("FRONTEND_ORIGIN", "").strip().rstrip("/")
+    custom_frontend_url = "https://aegisid.bishwasghimire.com.np"
+    old_render_frontend_url = "https://secure-register-frontend.onrender.com"
+    frontend_url = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
+    if frontend_url == old_render_frontend_url:
+        frontend_url = custom_frontend_url
+    elif not frontend_url and frontend_origin:
+        first_origin = frontend_origin.split(",")[0].strip().rstrip("/")
+        if first_origin == old_render_frontend_url:
+            frontend_url = custom_frontend_url
+        else:
+            frontend_url = first_origin
 
     app.config.from_mapping(
         # A random key per process is fine for local work. Production must set
@@ -75,11 +86,7 @@ def create_app(test_config=None):
         EMAIL_FROM=os.environ.get("EMAIL_FROM", "").strip(),
         # Public address of the React site. The verification link points
         # here so the browser opens the React page.
-        FRONTEND_URL=(
-            os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
-            or frontend_origin
-            or "http://localhost:5173"
-        ),
+        FRONTEND_URL=(frontend_url or frontend_origin or "http://localhost:5173"),
     )
 
     if test_config is not None:

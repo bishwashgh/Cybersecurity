@@ -48,7 +48,7 @@ services:
         value: https://aegisid.bishwasghimire.com.np,https://secure-register-frontend.onrender.com
       # Public React address used in verification email links.
       - key: FRONTEND_URL
-        value: https://secure-register-frontend.onrender.com
+        value: https://aegisid.bishwasghimire.com.np
       # Brevo API key. Render asks for this value during Blueprint setup.
       - key: BREVO_API_KEY
         sync: false

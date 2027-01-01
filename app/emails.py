@@ -7,6 +7,7 @@ Set BREVO_API_KEY to the key from the Brevo dashboard. Set EMAIL_FROM to a
 sender address that is verified in Brevo.
 """
 
+import base64
 import hashlib
 import hmac
 import html
@@ -14,24 +15,18 @@ import json
 import urllib.error
 import urllib.request
 from email.utils import parseaddr
+from pathlib import Path
 
 BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 VERIFICATION_TTL_SECONDS = 24 * 60 * 60
 REQUEST_TIMEOUT_SECONDS = 10
 
-# Gmail and other free email domains cannot be authenticated with Brevo.
-# Gmail quarantines those messages, so use the verified site domain instead.
-FREE_EMAIL_DOMAINS = (
-    "gmail.com",
-    "googlemail.com",
-    "yahoo.com",
-    "yahoo.co.uk",
-    "outlook.com",
-    "hotmail.com",
-    "live.com",
-    "icloud.com",
-)
+# Brevo authenticates the site domain. Gmail quarantines mail from free
+# addresses such as Gmail, so always send from the verified site domain.
+AUTHENTICATED_SENDER_DOMAIN = "bishwasghimire.com.np"
 AUTHENTICATED_SENDER_EMAIL = "no-reply@bishwasghimire.com.np"
+EMAIL_LOGO_NAME = "aegisid-email-logo.png"
+EMAIL_LOGO_PATH = Path(__file__).with_name(EMAIL_LOGO_NAME)
 
 
 class EmailError(Exception):
@@ -73,23 +68,17 @@ def send_verification_email(to_email, username, verify_url):
         sender_name = "AegisID"
 
     sender_domain = sender_email.rsplit("@", 1)[-1].lower()
-    if sender_domain in FREE_EMAIL_DOMAINS:
+    if sender_domain != AUTHENTICATED_SENDER_DOMAIN:
         current_app.logger.warning(
-            "EMAIL_FROM uses a free email address (%s). Using %s instead "
-            "so Gmail does not send the message to spam.",
+            "EMAIL_FROM uses %s instead of the authenticated domain. "
+            "Using %s instead so Gmail does not send the message to spam.",
             sender_email,
             AUTHENTICATED_SENDER_EMAIL,
         )
         sender_email = AUTHENTICATED_SENDER_EMAIL
 
-    frontend_url = (
-        (current_app.config.get("FRONTEND_URL") or "").strip().rstrip("/")
-        or "http://localhost:5173"
-    )
-    logo_url = f"{frontend_url}/aegisid-logo.png"
     safe_name = html.escape(username)
     safe_url = html.escape(verify_url, quote=True)
-    safe_logo_url = html.escape(logo_url, quote=True)
     subject = "Verify your email to create your AegisID account"
     text = (
         f"Hello {username},\n\n"
@@ -98,7 +87,7 @@ def send_verification_email(to_email, username, verify_url):
         "This link works for 24 hours. If you did not sign up, ignore this email.\n"
     )
     html_body = (
-        f'<p style="margin:0 0 20px;"><img src="{safe_logo_url}" '
+        f'<p style="margin:0 0 20px;"><img src="cid:{EMAIL_LOGO_NAME}" '
         'alt="AegisID" width="150" '
         'style="display:block;width:150px;max-width:100%;height:auto;border:0;"></p>'
         f"<p>Hello {safe_name},</p>"
@@ -107,6 +96,7 @@ def send_verification_email(to_email, username, verify_url):
         "<p>This link works for 24 hours. If you did not sign up, "
         "ignore this email.</p>"
     )
+    logo_content = base64.b64encode(EMAIL_LOGO_PATH.read_bytes()).decode("ascii")
     payload = json.dumps(
         {
             "sender": {"name": sender_name, "email": sender_email},
@@ -114,6 +104,7 @@ def send_verification_email(to_email, username, verify_url):
             "subject": subject,
             "htmlContent": html_body,
             "textContent": text,
+            "attachment": [{"name": EMAIL_LOGO_NAME, "content": logo_content}],
         }
     ).encode("utf-8")
 

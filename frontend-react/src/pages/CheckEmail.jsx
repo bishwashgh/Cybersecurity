@@ -23,8 +23,12 @@ function CheckEmailContent({ session }) {
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const [secondsLeft, setSecondsLeft] = useState(RESEND_COOLDOWN_SECONDS);
+    const [verified, setVerified] = useState(false);
 
     useEffect(() => {
+        if (verified) {
+            return undefined;
+        }
         const timeLeft = session.expiresAt - Date.now();
         if (timeLeft <= 0) {
             clearCheckEmailSession();
@@ -36,7 +40,36 @@ function CheckEmailContent({ session }) {
             navigate("/register", { replace: true });
         }, timeLeft);
         return () => window.clearTimeout(timer);
-    }, [navigate, session.expiresAt]);
+    }, [navigate, session.expiresAt, verified]);
+
+    useEffect(() => {
+        function onStorage(event) {
+            if (event.key !== "aegis_email_verified" || !event.newValue) {
+                return;
+            }
+            try {
+                const payload = JSON.parse(event.newValue);
+                if (
+                    !payload ||
+                    typeof payload.email !== "string" ||
+                    payload.email.trim().toLowerCase() !== email.trim().toLowerCase()
+                ) {
+                    return;
+                }
+                clearCheckEmailSession();
+                setVerified(true);
+                try {
+                    window.localStorage.removeItem("aegis_email_verified");
+                } catch {
+                    // The verified view still shows.
+                }
+            } catch {
+                // Ignore unrelated storage values.
+            }
+        }
+        window.addEventListener("storage", onStorage);
+        return () => window.removeEventListener("storage", onStorage);
+    }, [email]);
 
     useEffect(() => {
         if (secondsLeft <= 0) {
@@ -78,6 +111,23 @@ function CheckEmailContent({ session }) {
         } finally {
             setBusy(false);
         }
+    }
+
+    if (verified) {
+        return (
+            <section className="auth-card center" aria-labelledby="check-email-title">
+                <p className="done-mark" aria-hidden="true">&#10003;</p>
+                <h1 id="check-email-title">You are verified</h1>
+                <p className="intro check-email-note">
+                    Your email is verified. You can sign in now.
+                </p>
+                <div className="stack-actions">
+                    <Link className="button button-primary button-full" to="/login">
+                        Let's sign in
+                    </Link>
+                </div>
+            </section>
+        );
     }
 
     const resendDisabled = busy || secondsLeft > 0;

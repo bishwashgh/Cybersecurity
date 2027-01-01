@@ -1,5 +1,6 @@
 """Tests for email verification before account creation."""
 
+import base64
 import json
 import time
 
@@ -302,9 +303,12 @@ def test_brevo_request_uses_api_key_and_sender(monkeypatch):
         "textContent"
     ]
     assert (
-        '<img src="https://example.com/aegisid-logo.png" alt="AegisID"'
+        '<img src="cid:aegisid-email-logo.png" alt="AegisID"'
         in captured["payload"]["htmlContent"]
     )
+    attachment = captured["payload"]["attachment"][0]
+    assert attachment["name"] == "aegisid-email-logo.png"
+    assert base64.b64decode(attachment["content"]).startswith(b"\x89PNG")
 
 
 def test_brevo_replaces_free_email_sender_with_authenticated_domain(monkeypatch):
