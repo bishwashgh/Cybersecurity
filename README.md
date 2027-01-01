@@ -710,7 +710,9 @@ PostgreSQL database still has its own expiry date.
 
 1. **Required email field:** the create-account page asks for a username, an
    email address, a password and a confirmation. The server checks the email
-   format and rejects a duplicate email. The `users` table keeps the email
+   format. A username or email used by a fully created account is rejected.
+   A pending registration that was not verified yet can be started again, and
+   the new pending row replaces the old one. The `users` table keeps the email
    and a lowercase copy for case-insensitive checks.
 2. **Pending registration:** `POST /api/register` does not create a user row.
    It stores the pending username, email and Argon2id password hash in

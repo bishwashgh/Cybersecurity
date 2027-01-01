@@ -14,6 +14,7 @@ from conftest import (
     last_verification_token,
     new_captcha,
     post_json,
+    verify_last_email,
 )
 
 PASSWORD = "Correct-Horse-42"
@@ -102,16 +103,72 @@ def test_email_is_required_and_must_be_valid(app, client, email):
     assert app.config["TEST_OUTBOX"] == []
 
 
-def test_duplicate_email_is_rejected_while_pending(app, client):
+def test_pending_registration_can_be_started_again(app, client):
     first = start_registration(client)
     assert first.status_code == 202
+    old_token = last_verification_token(client)
+
+    second = start_registration(client)
+
+    assert second.status_code == 202
+    assert "errors" not in second.get_json()
+    pending = table_rows(app, "email_verifications")
+    assert len(pending) == 1
+    assert pending[0]["username"] == "alice"
+    assert len(app.config["TEST_OUTBOX"]) == 2
+    new_token = last_verification_token(client)
+    assert new_token != old_token
+
+    old = post_json(
+        client, "/api/verify-email", {"token": old_token}, get_csrf(client)
+    )
+    assert old.status_code == 422
+    new = post_json(
+        client, "/api/verify-email", {"token": new_token}, get_csrf(client)
+    )
+    assert new.status_code == 201
+    assert len(table_rows(app, "users")) == 1
+
+
+@pytest.mark.parametrize(
+    ("username", "email"),
+    [
+        ("bob", "alice@example.com"),
+        ("alice", "bob@example.com"),
+        ("ALICE", "ALICE@EXAMPLE.COM"),
+    ],
+)
+def test_pending_username_or_email_is_not_rejected(app, client, username, email):
+    assert start_registration(client).status_code == 202
+    old_token = last_verification_token(client)
+
+    second = start_registration(client, username=username, email=email)
+
+    assert second.status_code == 202
+    assert "errors" not in second.get_json()
+    pending = table_rows(app, "email_verifications")
+    assert len(pending) == 1
+    assert pending[0]["username"] == username
+    assert pending[0]["email"] == email
+    assert len(app.config["TEST_OUTBOX"]) == 2
+
+    old = post_json(
+        client, "/api/verify-email", {"token": old_token}, get_csrf(client)
+    )
+    assert old.status_code == 422
+    assert verify_last_email(client).status_code == 201
+    assert table_rows(app, "users")[0]["username"] == username
+
+
+def test_verified_email_is_still_rejected(app, client):
+    assert start_registration(client).status_code == 202
+    assert verify_last_email(client).status_code == 201
 
     second = start_registration(client, username="bob", email="alice@example.com")
 
     assert second.status_code == 422
     assert "already in use" in second.get_json()["errors"]["email"]
-    assert len(table_rows(app, "email_verifications")) == 1
-    assert len(app.config["TEST_OUTBOX"]) == 1
+    assert len(table_rows(app, "users")) == 1
 
 
 def test_invalid_and_expired_tokens_do_not_create_an_account(app, client):

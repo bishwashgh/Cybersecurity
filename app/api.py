@@ -267,20 +267,16 @@ def register():
 
     duplicate_errors = {}
     username_taken = connection.execute(
-        "SELECT 1 FROM users WHERE username_normalized = %s "
-        "UNION ALL SELECT 1 FROM email_verifications "
-        "WHERE username_normalized = %s LIMIT 1",
-        (normalized_username, normalized_username),
+        "SELECT 1 FROM users WHERE username_normalized = %s",
+        (normalized_username,),
     ).fetchone()
     if username_taken is not None:
         duplicate_errors["username"] = (
             "That username is already taken. Choose another one."
         )
     email_taken = connection.execute(
-        "SELECT 1 FROM users WHERE email_normalized = %s "
-        "UNION ALL SELECT 1 FROM email_verifications "
-        "WHERE email_normalized = %s LIMIT 1",
-        (normalized_email, normalized_email),
+        "SELECT 1 FROM users WHERE email_normalized = %s",
+        (normalized_email,),
     ).fetchone()
     if email_taken is not None:
         duplicate_errors["email"] = (
@@ -295,6 +291,11 @@ def register():
     try:
         connection.execute(
             "DELETE FROM email_verifications WHERE expires_at <= %s", (now,)
+        )
+        connection.execute(
+            "DELETE FROM email_verifications "
+            "WHERE username_normalized = %s OR email_normalized = %s",
+            (normalized_username, normalized_email),
         )
         connection.execute(
             "INSERT INTO email_verifications ("
