@@ -273,6 +273,7 @@ def test_brevo_request_uses_api_key_and_sender(monkeypatch):
     test_app.config.update(
         BREVO_API_KEY="xkeysib-test",
         EMAIL_FROM="AegisID <sender@gmail.com>",
+        FRONTEND_URL="https://example.com",
     )
     with test_app.app_context():
         emails_module.send_verification_email(
@@ -293,6 +294,10 @@ def test_brevo_request_uses_api_key_and_sender(monkeypatch):
     assert "https://example.com/verify-email?token=abc" in captured["payload"][
         "textContent"
     ]
+    assert (
+        '<img src="https://example.com/aegisid-logo.png" alt="AegisID"'
+        in captured["payload"]["htmlContent"]
+    )
 
 
 def test_verify_and_resend_need_a_valid_csrf_token(app, client):

@@ -79,6 +79,8 @@ def test_react_frontend_app_and_proxy_server_exist():
         "src/components/Layout.jsx",
         "src/components/Captcha.jsx",
         "src/components/PasswordStrength.jsx",
+        "public/aegisid-logo.png",
+        "public/aegisid-mark.png",
     ):
         assert (REACT_DIR / name).is_file(), name
 
@@ -102,6 +104,15 @@ def test_react_frontend_app_and_proxy_server_exist():
     assert '\"/captcha/\"' in server
     assert "BACKEND_URL" in server
     assert "Content-Security-Policy" in server
+
+    layout = (REACT_DIR / "src" / "components" / "Layout.jsx").read_text(
+        encoding="utf-8"
+    )
+    profile = (REACT_DIR / "src" / "pages" / "Profile.jsx").read_text(
+        encoding="utf-8"
+    )
+    assert "/aegisid-logo.png" in layout
+    assert "/aegisid-mark.png" in profile
 
 
 def test_react_register_page_has_all_three_captcha_modes():

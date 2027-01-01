@@ -32,7 +32,11 @@ export default function Layout() {
             <header className="site-header">
                 <div className="header-inner">
                     <Link className="brand" to="/">
-                        Aegis<span>ID</span>
+                        <img
+                            className="brand-logo"
+                            src="/aegisid-logo.png"
+                            alt="AegisID"
+                        />
                     </Link>
 
                     <nav className="site-nav" aria-label="Main">

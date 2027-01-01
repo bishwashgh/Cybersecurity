@@ -162,7 +162,11 @@ export default function Profile() {
                 <>
                     <div className="profile-row">
                         <span className="avatar" aria-hidden="true">
-                            {String(account.username).charAt(0).toUpperCase()}
+                            <img
+                                className="avatar-logo"
+                                src="/aegisid-mark.png"
+                                alt=""
+                            />
                         </span>
                         <div>
                             <p className="profile-name">

@@ -58,8 +58,14 @@ def send_verification_email(to_email, username, verify_url):
     if not sender_name:
         sender_name = "AegisID"
 
+    frontend_url = (
+        (current_app.config.get("FRONTEND_URL") or "").strip().rstrip("/")
+        or "http://localhost:5173"
+    )
+    logo_url = f"{frontend_url}/aegisid-logo.png"
     safe_name = html.escape(username)
     safe_url = html.escape(verify_url, quote=True)
+    safe_logo_url = html.escape(logo_url, quote=True)
     subject = "Verify your email to create your AegisID account"
     text = (
         f"Hello {username},\n\n"
@@ -68,6 +74,9 @@ def send_verification_email(to_email, username, verify_url):
         "This link works for 24 hours. If you did not sign up, ignore this email.\n"
     )
     html_body = (
+        f'<p style="margin:0 0 20px;"><img src="{safe_logo_url}" '
+        'alt="AegisID" width="150" '
+        'style="display:block;width:150px;max-width:100%;height:auto;border:0;"></p>'
         f"<p>Hello {safe_name},</p>"
         "<p>Open this link to verify your email and create your account:</p>"
         f'<p><a href="{safe_url}">Verify email and create account</a></p>'
