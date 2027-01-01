@@ -49,13 +49,14 @@ services:
       # Public React address used in verification email links.
       - key: FRONTEND_URL
         value: https://secure-register-frontend.onrender.com
-      # Resend API key. Render asks for this value during Blueprint setup.
-      - key: RESEND_API_KEY
+      # Brevo API key. Render asks for this value during Blueprint setup.
+      - key: BREVO_API_KEY
         sync: false
-      # Sender on a domain verified in Resend. For a test, the default
-      # onboarding address sends only to the Resend account owner email.
+      # Sender address verified in Brevo, such as
+      # "AegisID <your.name@gmail.com>". Render asks for this value during
+      # Blueprint setup.
       - key: EMAIL_FROM
-        value: "AegisID <onboarding@resend.dev>"
+        sync: false
       # Render fills DATABASE_URL from the database above.
       - key: DATABASE_URL
         fromDatabase:

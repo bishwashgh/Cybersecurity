@@ -1,8 +1,10 @@
 """Tests for email verification before account creation."""
 
+import json
 import time
 
 import pytest
+from flask import Flask
 
 from app import emails as emails_module
 from app.db import get_db
@@ -186,6 +188,54 @@ def test_failed_email_send_leaves_no_pending_account(app, client, monkeypatch):
     assert "Could not send" in response.get_json()["error"]
     assert table_rows(app, "email_verifications") == []
     assert table_rows(app, "users") == []
+
+
+def test_brevo_request_uses_api_key_and_sender(monkeypatch):
+    captured = {}
+
+    class FakeReply:
+        status = 201
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    def fake_urlopen(request, timeout=0):
+        captured["url"] = request.full_url
+        captured["headers"] = {
+            key.lower(): value for key, value in request.header_items()
+        }
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return FakeReply()
+
+    monkeypatch.setattr(emails_module.urllib.request, "urlopen", fake_urlopen)
+    test_app = Flask("email-test")
+    test_app.config.update(
+        BREVO_API_KEY="xkeysib-test",
+        EMAIL_FROM="AegisID <sender@gmail.com>",
+    )
+    with test_app.app_context():
+        emails_module.send_verification_email(
+            "user@gmail.com",
+            "alice",
+            "https://example.com/verify-email?token=abc",
+        )
+
+    assert captured["url"] == "https://api.brevo.com/v3/smtp/email"
+    assert captured["headers"]["api-key"] == "xkeysib-test"
+    assert captured["payload"]["sender"] == {
+        "name": "AegisID",
+        "email": "sender@gmail.com",
+    }
+    assert captured["payload"]["to"] == [{"email": "user@gmail.com"}]
+    assert "htmlContent" in captured["payload"]
+    assert "textContent" in captured["payload"]
+    assert "https://example.com/verify-email?token=abc" in captured["payload"][
+        "textContent"
+    ]
 
 
 def test_verify_and_resend_need_a_valid_csrf_token(app, client):

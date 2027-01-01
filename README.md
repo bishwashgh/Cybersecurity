@@ -34,7 +34,7 @@ headers are sent on every reply, and a password change ends other sessions.
 design, pages have a skip link, and the error messages have one clear style.
 
 **Step 9 is complete:** email verification before account creation. The form
-asks for a required email address. Resend sends a verification link to that
+asks for a required email address. Brevo sends a verification link to that
 email. The account is created only when the user opens the link.
 
 ## Project layout
@@ -47,7 +47,7 @@ email. The account is created only when the user opens the link.
 │   ├── captcha_routes.py    # CAPTCHA image files at /captcha/*
 │   ├── captcha.py           # Text, image-pick and swipe-puzzle CAPTCHA
 │   ├── db.py                # PostgreSQL connection and table definitions
-│   ├── emails.py            # Verification email delivery through Resend
+│   ├── emails.py            # Verification email delivery through Brevo
 │   ├── errors.py            # JSON replies for HTTP errors
 │   ├── health.py            # /health check for Render and uptime monitors
 │   ├── login_lock.py        # Failed sign-in counts and temporary locks
@@ -162,8 +162,8 @@ For a non-default configuration, set these environment variables:
 | `SECRET_KEY` | Signs session cookies and keys CAPTCHA answer hashes. Set a long random value outside local development. |
 | `SESSION_COOKIE_SECURE=1` | Sends session cookies only over HTTPS. Leave it off for local HTTP. |
 | `FLASK_DEBUG=1` | Turns on Flask debug mode. Use only on your own machine. |
-| `RESEND_API_KEY` | API key from <https://resend.com>. It sends the verification email. |
-| `EMAIL_FROM` | Sender address for Resend, such as `AegisID <no-reply@your-domain.com>`. The domain must be verified in Resend. The default `AegisID <onboarding@resend.dev>` can send test mail to the email of the Resend account owner. |
+| `BREVO_API_KEY` | API key from <https://www.brevo.com>. It sends the verification email. |
+| `EMAIL_FROM` | Sender address for Brevo, such as `AegisID <no-reply@your-domain.com>`. Brevo must verify this sender address or its domain first. You can also verify a Gmail address in Brevo and use it as the sender. |
 | `FRONTEND_URL` | Public address of the React site. The verification link points here. The default is `FRONTEND_ORIGIN`, or `http://localhost:5173` for local work. |
 
 The local `psql` commands in the manual test scripts below use
@@ -223,10 +223,10 @@ The frontend static site has these settings in `render.yaml`:
 
 The Python service answers `GET /health` with a database check. It also has
 `FRONTEND_ORIGIN` set to `https://secure-register-frontend.onrender.com`.
-Set `RESEND_API_KEY` and `EMAIL_FROM` on the Python service in Render to
+Set `BREVO_API_KEY` and `EMAIL_FROM` on the Python service in Render to
 send verification email. Set `FRONTEND_URL` to the public frontend address
-so the link opens the React site. `render.yaml` prompts for the Resend key
-when you create the Blueprint.
+so the link opens the React site. `render.yaml` prompts for the Brevo key
+and sender when you create the Blueprint.
 
 A static site has no server to proxy API calls. The browser calls the Python
 API directly at `VITE_API_URL`, so the call is cross-origin. The Python
@@ -716,7 +716,7 @@ PostgreSQL database still has its own expiry date.
    It stores the pending username, email and Argon2id password hash in
    `email_verifications`, plus a keyed hash of a random token. The token works
    for 24 hours. The plain token is only in the email link.
-3. **Resend email:** `app/emails.py` calls the Resend HTTPS API to send the
+3. **Brevo email:** `app/emails.py` calls the Brevo HTTPS API to send the
    link `FRONTEND_URL/verify-email?token=...`. If the send fails, the pending
    row is removed and the API returns an error. The user can try again.
 4. **Verify page:** opening the link loads the React verification page. It
@@ -727,17 +727,17 @@ PostgreSQL database still has its own expiry date.
 5. **Resend link:** the check-email page can ask for a new link through
    `POST /api/resend-verification`. It is rate-limited, replaces the old token
    and gives the same reply for a known or unknown email address.
-6. **Local setup:** make a Resend account, verify a sender domain (or use
-   `onboarding@resend.dev` for test mail to your own account email), and set
-   `RESEND_API_KEY` and `EMAIL_FROM` before you start the Flask service.
+6. **Local setup:** make a Brevo account, verify a sender address (a Gmail
+   address is fine for a test), and set `BREVO_API_KEY` and `EMAIL_FROM`
+   before you start the Flask service.
 
 ## Manual test script for Step 9
 
-1. Set `RESEND_API_KEY` and `EMAIL_FROM`, start the backend and the React
+1. Set `BREVO_API_KEY` and `EMAIL_FROM`, start the backend and the React
    site, then open `/register`.
 2. Try to submit without an email address or with a bad address. The page
    should show an email error and no email should be sent.
-3. Register with a real email address that Resend allows. Open
+3. Register with a real Gmail address or another email address. Open
    `/check-email`. Check that no account exists yet in the database.
 4. Open the link in the email. The verify page should say **Account created**.
    Now the `users` row exists and the pending row is gone.
