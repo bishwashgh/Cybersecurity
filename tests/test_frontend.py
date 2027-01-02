@@ -121,10 +121,7 @@ def test_react_register_page_uses_google_recaptcha():
 
     assert "google.com/recaptcha/api.js" in captcha
     assert "recaptchaSiteKey" in captcha
-    assert "api.js?render=" in captcha
-    assert "grecaptcha.execute" in captcha
-    assert "grecaptcha.render" not in captcha
-    assert "action: ACTION" in captcha
+    assert "grecaptcha.render" in captcha
     assert '\"/api/captcha/new\"' not in captcha
     assert '\"/api/register\"' in register
     assert "PasswordStrength" in register

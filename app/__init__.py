@@ -88,7 +88,7 @@ def create_app(test_config=None):
         # Public address of the React site. The verification link points
         # here so the browser opens the React page.
         FRONTEND_URL=(frontend_url or frontend_origin or "http://localhost:5173"),
-        # Google reCAPTCHA v3 keys. Set both on the server to replace the old
+        # Google reCAPTCHA v2 keys. Set both on the server to replace the old
         # built-in CAPTCHA with Google reCAPTCHA.
         RECAPTCHA_SITE_KEY=os.environ.get("RECAPTCHA_SITE_KEY", "").strip(),
         RECAPTCHA_SECRET_KEY=os.environ.get("RECAPTCHA_SECRET_KEY", "").strip(),

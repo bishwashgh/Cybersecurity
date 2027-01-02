@@ -21,6 +21,17 @@ export default function Register() {
     const [errors, setErrors] = useState({});
     const [busy, setBusy] = useState(false);
 
+    function clearCaptchaError() {
+        setErrors((current) => {
+            if (!current.captcha) {
+                return current;
+            }
+            const next = { ...current };
+            delete next.captcha;
+            return next;
+        });
+    }
+
     function showErrors(showMessage, fieldErrors) {
         setMessage(showMessage);
         setErrors(fieldErrors);
@@ -31,24 +42,20 @@ export default function Register() {
         setMessage("");
         setErrors({});
 
+        const captcha = captchaRef.current.read();
+        if (!captcha.token) {
+            showErrors("", { captcha: "Complete the human check before you continue." });
+            return;
+        }
+
         setBusy(true);
         try {
-            // reCAPTCHA v3 runs without a checkbox. Get a fresh token now.
-            const token = await captchaRef.current.execute();
-            if (!token) {
-                showErrors(
-                    "Could not complete the human check. Reload the page and try again.",
-                    {}
-                );
-                return;
-            }
-
             const result = await api.post("/api/register", {
                 username,
                 email,
                 password,
                 confirm_password: confirmPassword,
-                captcha_token: token,
+                captcha_token: captcha.token,
             });
 
             if (result.status === 202 || result.status === 201) {
@@ -74,6 +81,8 @@ export default function Register() {
                 setMessage("Something went wrong. Try again in a moment.");
             }
 
+            // A reCAPTCHA token is single use. Get a fresh challenge.
+            await captchaRef.current.reload();
         } finally {
             setBusy(false);
         }
@@ -174,7 +183,7 @@ export default function Register() {
                         {errors.confirm_password && <p className="error">{errors.confirm_password}</p>}
                     </div>
 
-                    <Captcha ref={captchaRef} />
+                    <Captcha ref={captchaRef} onNewChallenge={clearCaptchaError} />
                     {errors.captcha && <p className="error">{errors.captcha}</p>}
 
                     <button type="submit" className="button button-primary button-full" disabled={busy}>

@@ -76,7 +76,7 @@ email. The account is created only when the user opens the link.
 │       ├── components/
 │       │   ├── Layout.jsx       # Header, navigation, main and footer
 │       │   ├── GuestOnly.jsx    # Sends signed-in users to the profile page
-│       │   ├── Captcha.jsx      # Google reCAPTCHA v3 human check
+│       │   ├── Captcha.jsx      # Text, image-pick and swipe CAPTCHA widget
 │       │   └── PasswordStrength.jsx # Strength bar and tips
 │       └── pages/           # Home, Register, CheckEmail, VerifyEmail,
 │                            # Registered, Login, Profile, ChangePassword,
@@ -165,10 +165,6 @@ For a non-default configuration, set these environment variables:
 | `BREVO_API_KEY` | API key from <https://www.brevo.com>. It sends the verification email. |
 | `EMAIL_FROM` | Sender address for Brevo, such as `AegisID <no-reply@your-domain.com>`. Brevo must verify this sender address or its domain first. Do not use a free address such as `@gmail.com`: Gmail puts those messages in spam because `gmail.com` cannot be authenticated. The app replaces a free sender with `no-reply@bishwasghimire.com.np`. |
 | `FRONTEND_URL` | Public address of the React site. The verification link points here. The default is `FRONTEND_ORIGIN`, or `http://localhost:5173` for local work. |
-| `RECAPTCHA_SITE_KEY` | Public key of a Google reCAPTCHA v3 key from <https://www.google.com/recaptcha/admin>. |
-| `RECAPTCHA_SECRET_KEY` | Secret key of the same Google reCAPTCHA v3 key. The server uses it to check the token score. |
-| `ADMIN_EMAIL` | Login email for the `/admin` dashboard. |
-| `ADMIN_PASSWORD` | Login password for the `/admin` dashboard. |
 
 The local `psql` commands in the manual test scripts below use
 `PGPASSWORD=postgres psql -h localhost -U postgres -d secure_register`.

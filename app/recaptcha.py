@@ -1,8 +1,8 @@
-"""Google reCAPTCHA v3 verification for the registration form.
+"""Google reCAPTCHA v2 verification for the registration form.
 
-The browser gets the public site key from ``/api/config``, runs the invisible
-reCAPTCHA v3 check and sends the token with the registration form. The server
-checks that token with Google, including the score and the action name.
+The browser gets the public site key from ``/api/config`` and sends the
+reCAPTCHA response token with the registration form. The server checks that
+token with Google before it accepts a registration.
 """
 
 import json
@@ -13,10 +13,6 @@ import urllib.request
 from flask import current_app, request
 
 RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify"
-RECAPTCHA_ACTION = "register"
-# Google returns a score from 0.0 (likely a bot) to 1.0 (likely a person).
-# Keep only requests at or above this score.
-RECAPTCHA_MIN_SCORE = 0.5
 REQUEST_TIMEOUT_SECONDS = 10
 
 
@@ -30,7 +26,7 @@ def recaptcha_configured():
 
 
 def verify_recaptcha(token, remote_ip=None):
-    """Return True only when Google accepts the v3 token and score."""
+    """Return True only when Google accepts the reCAPTCHA response token."""
 
     secret = (current_app.config.get("RECAPTCHA_SECRET_KEY") or "").strip()
     if not secret:
@@ -66,24 +62,4 @@ def verify_recaptcha(token, remote_ip=None):
         current_app.logger.warning("reCAPTCHA verification failed: %s", error)
         return False
 
-    if not isinstance(result, dict) or result.get("success") is not True:
-        return False
-
-    # reCAPTCHA v2 replies have no score or action. Require both, so an old
-    # v2 key cannot pass the v3 check.
-    score = result.get("score")
-    if (
-        not isinstance(score, (int, float))
-        or isinstance(score, bool)
-        or score < RECAPTCHA_MIN_SCORE
-    ):
-        current_app.logger.warning("reCAPTCHA score too low: %r", score)
-        return False
-
-    if result.get("action") != RECAPTCHA_ACTION:
-        current_app.logger.warning(
-            "reCAPTCHA action mismatch: %r", result.get("action")
-        )
-        return False
-
-    return True
+    return isinstance(result, dict) and result.get("success") is True
