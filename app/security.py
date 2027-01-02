@@ -21,9 +21,11 @@ _BUILT_IN_FRONTEND_ORIGINS = ("https://aegisid.bishwasghimire.com.np",)
 # styles. The password strength bar uses CSS classes, not style attributes.
 _CONTENT_SECURITY_POLICY = (
     "default-src 'self'; "
-    "img-src 'self'; "
+    "img-src 'self' https://www.gstatic.com; "
     "style-src 'self'; "
-    "script-src 'self'; "
+    "script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; "
+    "frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; "
+    "connect-src 'self' https://www.google.com/recaptcha/; "
     "object-src 'none'; "
     "base-uri 'self'; "
     "form-action 'self'; "

@@ -80,6 +80,7 @@ export default function Layout() {
                     </p>
                     <nav className="footer-links" aria-label="Footer">
                         <Link to="/store">Store</Link>
+                        <Link to="/admin">Admin</Link>
                         {user ? (
                             <Link to="/profile">Profile</Link>
                         ) : (

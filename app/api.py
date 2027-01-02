@@ -51,6 +51,7 @@ from .password_history import (
 )
 from .password_strength import COMMON_PASSWORDS, MAX_PASSWORD_LENGTH
 from .rate_limit import check_rate_limit
+from .recaptcha import recaptcha_configured, verify_recaptcha
 from .security import csrf_is_valid, get_csrf_token
 from .security_events import log_event, recent_events
 from .validation import (
@@ -171,6 +172,8 @@ def public_config():
         commonPasswords=sorted(COMMON_PASSWORDS),
         maxAttempts=max_failed_attempts(),
         lockoutText=format_wait(lockout_seconds()),
+        recaptchaSiteKey=(current_app.config.get("RECAPTCHA_SITE_KEY") or "").strip(),
+        recaptchaEnabled=recaptcha_configured(),
         captchaKinds=list(CAPTCHA_KINDS),
         swipe={
             "width": SWIPE_WIDTH,
@@ -231,11 +234,37 @@ def register():
     email = _text(data, "email")
     password = _text(data, "password")
     confirm_password = _text(data, "confirm_password")
-    captcha_token = _text(data, "captcha_token")
+    captcha_token = _text(data, "captcha_token") or _text(
+        data, "recaptcha_token"
+    )
     captcha_answer = _text(data, "captcha_answer")
 
-    # 1. Check the CAPTCHA on the server. Even a wrong answer uses it up.
-    if not consume_captcha(
+    # 1. Check the human verification on the server. When Google reCAPTCHA
+    # keys are configured, verify that token with Google. Without keys (local
+    # development and the old test suite), keep the built-in fallback.
+    if recaptcha_configured():
+        if not captcha_token:
+            return (
+                jsonify(
+                    errors={
+                        "captcha": "Complete the human check before you continue."
+                    }
+                ),
+                422,
+            )
+        if not verify_recaptcha(captcha_token, request.remote_addr):
+            return (
+                jsonify(
+                    errors={
+                        "captcha": (
+                            "The human check failed. Complete it again and "
+                            "try again."
+                        )
+                    }
+                ),
+                422,
+            )
+    elif not consume_captcha(
         db.get_db(),
         captcha_token,
         captcha_answer,

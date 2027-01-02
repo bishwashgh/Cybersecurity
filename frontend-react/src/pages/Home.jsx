@@ -11,7 +11,7 @@ const NOTES = [
     {
         number: "02",
         title: "A human check",
-        text: "Sign-up uses a one-time CAPTCHA: a text code, a shape grid or a swipe puzzle.",
+        text: "Sign-up uses Google reCAPTCHA to help block automated sign-ups.",
     },
     {
         number: "03",

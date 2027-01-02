@@ -115,18 +115,20 @@ def test_react_frontend_app_and_proxy_server_exist():
     assert "/aegisid-mark.png" in profile
 
 
-def test_react_register_page_has_all_three_captcha_modes():
+def test_react_register_page_uses_google_recaptcha():
     captcha = (REACT_DIR / "src" / "components" / "Captcha.jsx").read_text(encoding="utf-8")
     register = (REACT_DIR / "src" / "pages" / "Register.jsx").read_text(encoding="utf-8")
 
-    assert '\"text\"' in captcha
-    assert '\"image\"' in captcha
-    assert '\"swipe\"' in captcha
-    assert '\"/api/captcha/new\"' in captcha
-    assert "apiUrl" in captcha
+    assert "google.com/recaptcha/api.js" in captcha
+    assert "recaptchaSiteKey" in captcha
+    assert "grecaptcha.render" in captcha
+    assert '\"/api/captcha/new\"' not in captcha
     assert '\"/api/register\"' in register
     assert "PasswordStrength" in register
     assert "Captcha" in register
+    assert "captcha_token" in register
+    assert "placeholder=" not in register
+    assert "blockAutofill" in register
     assert 'id="email"' in register
     assert "/check-email" in register
     check_email = (REACT_DIR / "src" / "pages" / "CheckEmail.jsx").read_text(
@@ -148,6 +150,7 @@ def test_react_has_mfa_and_store_pages_and_calls():
     store = (REACT_DIR / "src" / "pages" / "Store.jsx").read_text(encoding="utf-8")
     cart = (REACT_DIR / "src" / "pages" / "Cart.jsx").read_text(encoding="utf-8")
     orders = (REACT_DIR / "src" / "pages" / "Orders.jsx").read_text(encoding="utf-8")
+    admin = (REACT_DIR / "src" / "pages" / "Admin.jsx").read_text(encoding="utf-8")
     app_file = (REACT_DIR / "src" / "App.jsx").read_text(encoding="utf-8")
 
     assert '\"/api/login/mfa\"' in login
@@ -170,6 +173,13 @@ def test_react_has_mfa_and_store_pages_and_calls():
     assert 'path=\"/profile\"' in app_file
     assert 'path=\"/login\"' in app_file
     assert 'path=\"/register\"' in app_file
+    assert 'path=\"/admin\"' in app_file
+    assert '\"/api/admin/login\"' in admin
+    assert '\"/api/admin/summary\"' in admin
+    assert '\"/api/admin/users\"' in admin
+    assert '\"/api/admin/orders\"' in admin
+    assert '\"/api/admin/products\"' in admin
+    assert '\"/api/admin/events\"' in admin
 
 
 def test_react_frontend_reads_api_address_from_env():

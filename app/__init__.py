@@ -13,6 +13,7 @@ from flask import Flask
 from . import db
 from . import errors
 from . import security
+from .admin import admin_bp
 from .api import api_bp
 from .captcha_routes import captcha_bp
 from .health import health_bp
@@ -87,6 +88,13 @@ def create_app(test_config=None):
         # Public address of the React site. The verification link points
         # here so the browser opens the React page.
         FRONTEND_URL=(frontend_url or frontend_origin or "http://localhost:5173"),
+        # Google reCAPTCHA v2 keys. Set both on the server to replace the old
+        # built-in CAPTCHA with Google reCAPTCHA.
+        RECAPTCHA_SITE_KEY=os.environ.get("RECAPTCHA_SITE_KEY", "").strip(),
+        RECAPTCHA_SECRET_KEY=os.environ.get("RECAPTCHA_SECRET_KEY", "").strip(),
+        # Admin dashboard login. These are environment-only credentials.
+        ADMIN_EMAIL=os.environ.get("ADMIN_EMAIL", "").strip(),
+        ADMIN_PASSWORD=os.environ.get("ADMIN_PASSWORD", ""),
     )
 
     if test_config is not None:
@@ -99,6 +107,7 @@ def create_app(test_config=None):
     app.register_blueprint(api_bp)
     app.register_blueprint(store_bp)
     app.register_blueprint(captcha_bp)
+    app.register_blueprint(admin_bp)
 
     with app.app_context():
         db.init_db()

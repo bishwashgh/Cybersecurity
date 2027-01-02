@@ -44,10 +44,6 @@ export default function Register() {
 
         const captcha = captchaRef.current.read();
         if (!captcha.token) {
-            showErrors("", { captcha: "Wait for the challenge to load, then try again." });
-            return;
-        }
-        if (!captcha.answer) {
             showErrors("", { captcha: "Complete the human check before you continue." });
             return;
         }
@@ -60,7 +56,6 @@ export default function Register() {
                 password,
                 confirm_password: confirmPassword,
                 captcha_token: captcha.token,
-                captcha_answer: captcha.answer,
             });
 
             if (result.status === 202 || result.status === 201) {
@@ -86,7 +81,7 @@ export default function Register() {
                 setMessage("Something went wrong. Try again in a moment.");
             }
 
-            // A CAPTCHA is single use. Get a fresh challenge of the same kind.
+            // A reCAPTCHA token is single use. Get a fresh challenge.
             await captchaRef.current.reload();
         } finally {
             setBusy(false);
@@ -107,7 +102,7 @@ export default function Register() {
 
                 {message && <div className="alert alert-error" role="alert">{message}</div>}
 
-                <form onSubmit={onSubmit} noValidate>
+                <form onSubmit={onSubmit} noValidate autoComplete="off">
                     <div className="field">
                         <label htmlFor="username">Username <span className="required-mark" aria-hidden="true">*</span></label>
                         <input
@@ -120,7 +115,6 @@ export default function Register() {
                             autoComplete="username"
                             autoCapitalize="none"
                             spellCheck="false"
-                            placeholder="alex_mercer"
                             required
                             aria-invalid={errors.username ? "true" : undefined}
                             value={username}
@@ -140,7 +134,6 @@ export default function Register() {
                             autoComplete="email"
                             autoCapitalize="none"
                             spellCheck="false"
-                            placeholder="alex@example.com"
                             required
                             aria-invalid={errors.email ? "true" : undefined}
                             value={email}
@@ -158,6 +151,10 @@ export default function Register() {
                             minLength="8"
                             maxLength="128"
                             autoComplete="new-password"
+                            blockAutofill
+                            data-lpignore="true"
+                            data-1p-ignore="true"
+                            data-bwignore="true"
                             required
                             aria-invalid={errors.password ? "true" : undefined}
                             value={password}
@@ -174,7 +171,10 @@ export default function Register() {
                             name="confirm_password"
                             maxLength="128"
                             autoComplete="new-password"
-                            placeholder="Type your password again"
+                            blockAutofill
+                            data-lpignore="true"
+                            data-1p-ignore="true"
+                            data-bwignore="true"
                             required
                             aria-invalid={errors.confirm_password ? "true" : undefined}
                             value={confirmPassword}

@@ -49,6 +49,17 @@ services:
       # Public React address used in verification email links.
       - key: FRONTEND_URL
         value: https://aegisid.bishwasghimire.com.np
+      # Google reCAPTCHA v2 keys from https://www.google.com/recaptcha/admin.
+      # Add the production frontend domain to the reCAPTCHA allowed domains.
+      - key: RECAPTCHA_SITE_KEY
+        sync: false
+      - key: RECAPTCHA_SECRET_KEY
+        sync: false
+      # Admin dashboard login. These are environment-only credentials.
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
       # Brevo API key. Render asks for this value during Blueprint setup.
       - key: BREVO_API_KEY
         sync: false
@@ -85,7 +96,7 @@ services:
     headers:
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; img-src 'self' https://*.onrender.com; connect-src 'self' https://*.onrender.com; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+        value: "default-src 'self'; img-src 'self' https://*.onrender.com https://www.gstatic.com; connect-src 'self' https://*.onrender.com https://www.google.com/recaptcha/; style-src 'self'; script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
       - path: /*
         name: X-Content-Type-Options
         value: nosniff

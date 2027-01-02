@@ -37,9 +37,11 @@ const MIME_TYPES = {
 
 const CONTENT_SECURITY_POLICY =
     "default-src 'self'; " +
-    "img-src 'self'; " +
+    "img-src 'self' https://www.gstatic.com; " +
     "style-src 'self'; " +
-    "script-src 'self'; " +
+    "script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; " +
+    "frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; " +
+    "connect-src 'self' https://www.google.com/recaptcha/; " +
     "object-src 'none'; " +
     "base-uri 'self'; " +
     "form-action 'self'; " +

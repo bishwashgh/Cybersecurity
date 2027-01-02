@@ -138,6 +138,8 @@ def test_api_replies_send_security_headers_and_no_store(client):
         assert directive in csp
     assert "unsafe-inline" not in csp
     assert "unsafe-eval" not in csp
+    assert "https://www.google.com/recaptcha/" in csp
+    assert "frame-src https://www.google.com/recaptcha/" in csp
     assert "no-store" in headers["Cache-Control"]
 
 

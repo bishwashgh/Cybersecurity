@@ -1,11 +1,49 @@
 import { useState } from "react";
 
-// Password input with a show/hide toggle. All props go to the input element.
-export default function PasswordInput(props) {
+// Password input with a show/hide toggle and optional autofill blocking.
+// All extra props go to the input element.
+export default function PasswordInput({
+    blockAutofill = false,
+    readOnly,
+    onFocus,
+    onPointerDown,
+    onKeyDown,
+    ...props
+}) {
     const [visible, setVisible] = useState(false);
+    const [locked, setLocked] = useState(Boolean(blockAutofill));
+
+    function unlock() {
+        if (locked) {
+            setLocked(false);
+        }
+    }
+
     return (
         <div className="password-wrap">
-            <input {...props} type={visible ? "text" : "password"} />
+            <input
+                {...props}
+                type={visible ? "text" : "password"}
+                readOnly={locked || readOnly}
+                onFocus={(event) => {
+                    unlock();
+                    if (onFocus) {
+                        onFocus(event);
+                    }
+                }}
+                onPointerDown={(event) => {
+                    unlock();
+                    if (onPointerDown) {
+                        onPointerDown(event);
+                    }
+                }}
+                onKeyDown={(event) => {
+                    unlock();
+                    if (onKeyDown) {
+                        onKeyDown(event);
+                    }
+                }}
+            />
             <button
                 type="button"
                 className="password-toggle"

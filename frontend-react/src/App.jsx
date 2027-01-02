@@ -12,6 +12,7 @@ import ChangePassword from "./pages/ChangePassword.jsx";
 import Store from "./pages/Store.jsx";
 import Cart from "./pages/Cart.jsx";
 import Orders from "./pages/Orders.jsx";
+import Admin from "./pages/Admin.jsx";
 
 export default function App() {
     return (
@@ -29,6 +30,7 @@ export default function App() {
                 <Route path="/store" element={<Store />} />
                 <Route path="/cart" element={<Cart />} />
                 <Route path="/orders" element={<Orders />} />
+                <Route path="/admin" element={<Admin />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
         </Routes>

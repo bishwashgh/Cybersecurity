@@ -518,7 +518,8 @@ fieldset {
 input[type="text"],
 input[type="email"],
 input[type="password"],
-input[type="number"] {
+input[type="number"],
+textarea {
     display: block;
     width: 100%;
     min-height: 44px;
@@ -539,14 +540,16 @@ input::placeholder {
 input[type="text"]:hover,
 input[type="email"]:hover,
 input[type="password"]:hover,
-input[type="number"]:hover {
+input[type="number"]:hover,
+textarea:hover {
     border-color: var(--faint);
 }
 
 input[type="text"]:focus,
 input[type="email"]:focus,
 input[type="password"]:focus,
-input[type="number"]:focus {
+input[type="number"]:focus,
+textarea:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px rgba(39, 85, 70, 0.14);
     outline: none;
@@ -562,6 +565,20 @@ input[readonly] {
     color: var(--muted);
     cursor: default;
     pointer-events: none;
+}
+
+/* Locked password fields must still accept a click so they unlock. */
+.password-wrap input[readonly] {
+    background: var(--surface);
+    color: var(--ink);
+    cursor: text;
+    pointer-events: auto;
+}
+
+textarea {
+    min-height: 84px;
+    resize: vertical;
+    line-height: 1.45;
 }
 
 input:focus-visible,
@@ -625,65 +642,43 @@ button:focus-visible {
 /* Password strength */
 
 .password-strength {
-    margin-top: 0.7rem;
-    padding: 0.85rem 0.9rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
-    background: var(--surface-warm);
-}
-
-.strength-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.45rem;
-}
-
-.strength-title {
-    color: var(--muted);
-    font-size: 0.78rem;
-}
-
-.strength-badge {
-    color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
-}
-
-.password-strength[data-level="weak"] .strength-badge {
-    color: var(--danger);
-}
-
-.password-strength[data-level="medium"] .strength-badge {
-    color: var(--amber);
-}
-
-.password-strength[data-level="strong"] .strength-badge {
-    color: var(--success);
-}
-
-.strength-meta {
-    margin-left: auto;
-    color: var(--faint);
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    white-space: nowrap;
+    margin-top: 0.55rem;
 }
 
 .strength-segments {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 0.28rem;
-    margin: 0.55rem 0 0.7rem;
 }
 
 .strength-segments span {
-    height: 3px;
+    height: 4px;
     border-radius: 2px;
     background: #e5e1d7;
+    transition: background-color 0.28s ease, transform 0.28s ease;
+}
+
+.password-strength[data-level="weak"] .strength-segments span:nth-child(1) {
+    background: var(--danger);
+    transform: scaleY(1.15);
+}
+
+.password-strength[data-level="medium"] .strength-segments span:nth-child(1),
+.password-strength[data-level="medium"] .strength-segments span:nth-child(2) {
+    background: #c98a2b;
+    transform: scaleY(1.15);
+}
+
+.password-strength[data-level="strong"] .strength-segments span {
+    background: var(--success);
+    transform: scaleY(1.15);
+}
+
+.strength-hint {
+    margin: 0.35rem 0 0;
+    color: var(--muted);
+    font-size: 0.78rem;
+    line-height: 1.4;
 }
 
 .password-strength[data-level="weak"] .strength-segments span:nth-child(1) {
@@ -696,47 +691,6 @@ button:focus-visible {
 }
 
 .password-strength[data-level="strong"] .strength-segments span {
-    background: var(--success);
-}
-
-.strength-checks {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 0.35rem 0.8rem;
-}
-
-.strength-checks li {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    color: var(--muted);
-    font-size: 0.77rem;
-}
-
-.strength-checks li.is-ok {
-    color: var(--text);
-}
-
-.check-dot {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 14px;
-    height: 14px;
-    flex: 0 0 auto;
-    border: 1px solid var(--line-strong);
-    border-radius: 50%;
-    color: #fff;
-    font-size: 0.55rem;
-    font-weight: 700;
-    line-height: 1;
-}
-
-.strength-checks li.is-ok .check-dot {
-    border-color: var(--success);
     background: var(--success);
 }
 
@@ -975,8 +929,15 @@ button:focus-visible {
 }
 
 .captcha-status {
+    display: block;
     min-height: 1em;
+    margin-top: 0.4rem;
     color: var(--muted);
+}
+
+.recaptcha-slot {
+    min-height: 78px;
+    overflow: hidden;
 }
 
 /* Right panel on the register page */
@@ -1238,6 +1199,193 @@ button:focus-visible {
     white-space: nowrap;
 }
 
+/* Admin dashboard */
+
+.admin-page {
+    display: grid;
+    gap: 1rem;
+}
+
+.admin-auth {
+    max-width: 460px;
+}
+
+.admin-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.85rem 1.5rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.admin-head h1 {
+    margin-top: 0.2rem;
+}
+
+.admin-head .intro {
+    margin-top: 0.25rem;
+}
+
+.admin-head-actions,
+.admin-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.admin-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.admin-tab {
+    min-height: 40px;
+    padding: 0.3rem 0 0.5rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 500;
+    cursor: pointer;
+    margin-bottom: -1px;
+}
+
+.admin-tab:hover {
+    color: var(--ink);
+}
+
+.admin-tab.is-active {
+    color: var(--ink);
+    border-bottom-color: var(--ink);
+    font-weight: 600;
+}
+
+.admin-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.65rem;
+}
+
+.stat-card {
+    padding: 0.85rem 0.95rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+}
+
+.stat-card span {
+    display: block;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.stat-card strong {
+    display: block;
+    margin-top: 0.15rem;
+    color: var(--ink);
+    font-family: var(--font-serif);
+    font-size: 1.35rem;
+    font-weight: 500;
+}
+
+.admin-two-col {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    align-items: start;
+}
+
+.admin-search {
+    margin: 0.7rem 0 0.8rem;
+    max-width: 360px;
+}
+
+.admin-table-wrap {
+    overflow-x: auto;
+}
+
+.admin-table {
+    width: 100%;
+    min-width: 560px;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+}
+
+.admin-table th,
+.admin-table td {
+    padding: 0.55rem 0.65rem;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+}
+
+.admin-table th {
+    color: var(--muted);
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.admin-table tr:last-child td {
+    border-bottom: 0;
+}
+
+.admin-muted {
+    color: var(--faint);
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+}
+
+.admin-danger {
+    color: var(--danger);
+}
+
+.admin-order {
+    padding: 0.85rem 0;
+    border-top: 1px solid var(--line);
+}
+
+.admin-order:first-of-type {
+    border-top: 0;
+}
+
+.admin-order h3 {
+    margin: 0;
+    font-family: var(--font-serif);
+    font-size: 1.02rem;
+    font-weight: 500;
+}
+
+.admin-select {
+    min-height: 36px;
+    padding: 0.25rem 0.45rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.78rem;
+}
+
+.admin-product-form {
+    margin-top: 0.75rem;
+}
+
+.admin-form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.65rem;
+}
+
 /* Store, cart and orders */
 
 .store-head {
@@ -1446,10 +1594,6 @@ button:focus-visible {
 }
 
 @media (min-width: 560px) {
-    .strength-checks {
-        grid-template-columns: 1fr 1fr;
-    }
-
     .home-notes {
         grid-template-columns: 1fr 1fr;
         column-gap: 2.5rem;
@@ -1490,6 +1634,14 @@ button:focus-visible {
 
     .store-grid {
         grid-template-columns: repeat(2, 1fr);
+    }
+
+    .admin-grid {
+        grid-template-columns: repeat(4, 1fr);
+    }
+
+    .admin-two-col {
+        grid-template-columns: 1.35fr 0.65fr;
     }
 
     .cart-layout {
