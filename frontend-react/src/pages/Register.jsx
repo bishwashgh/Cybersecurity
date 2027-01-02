@@ -95,8 +95,8 @@ export default function Register() {
                     <h1 id="register-title">Create an account</h1>
                     <p className="intro">
                         Pick a username, add your email and a strong password, then pass
-                        a short human check. We send a verification link to your email.
-                        Your account is created after you open the link.
+                        a short human check. We send a 6-digit code to your email.
+                        Your account is created after you enter the code.
                     </p>
                 </header>
 
@@ -140,7 +140,7 @@ export default function Register() {
                             onChange={(event) => setEmail(event.target.value)}
                         />
                         {errors.email && <p className="error">{errors.email}</p>}
-                        <p className="help">We send the account verification link to this address.</p>
+                        <p className="help">We send the 6-digit account verification code to this address.</p>
                     </div>
 
                     <div className="field">
@@ -187,7 +187,7 @@ export default function Register() {
                     {errors.captcha && <p className="error">{errors.captcha}</p>}
 
                     <button type="submit" className="button button-primary button-full" disabled={busy}>
-                        {busy ? "Sending verification link..." : "Create account"}
+                        {busy ? "Sending code..." : "Create account"}
                     </button>
                 </form>
 

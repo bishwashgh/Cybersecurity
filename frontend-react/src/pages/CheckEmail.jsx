@@ -16,12 +16,14 @@ function formatCountdown(totalSeconds) {
 }
 
 function CheckEmailContent({ session }) {
-    useTitle("Check your email | AegisID");
+    useTitle("Enter verification code | AegisID");
     const navigate = useNavigate();
     const email = session.email;
+    const [code, setCode] = useState("");
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
+    const [resending, setResending] = useState(false);
     const [secondsLeft, setSecondsLeft] = useState(RESEND_COOLDOWN_SECONDS);
     const [verified, setVerified] = useState(false);
 
@@ -43,35 +45,6 @@ function CheckEmailContent({ session }) {
     }, [navigate, session.expiresAt, verified]);
 
     useEffect(() => {
-        function onStorage(event) {
-            if (event.key !== "aegis_email_verified" || !event.newValue) {
-                return;
-            }
-            try {
-                const payload = JSON.parse(event.newValue);
-                if (
-                    !payload ||
-                    typeof payload.email !== "string" ||
-                    payload.email.trim().toLowerCase() !== email.trim().toLowerCase()
-                ) {
-                    return;
-                }
-                clearCheckEmailSession();
-                setVerified(true);
-                try {
-                    window.localStorage.removeItem("aegis_email_verified");
-                } catch {
-                    // The verified view still shows.
-                }
-            } catch {
-                // Ignore unrelated storage values.
-            }
-        }
-        window.addEventListener("storage", onStorage);
-        return () => window.removeEventListener("storage", onStorage);
-    }, [email]);
-
-    useEffect(() => {
         if (secondsLeft <= 0) {
             return undefined;
         }
@@ -81,21 +54,63 @@ function CheckEmailContent({ session }) {
         return () => window.clearTimeout(timer);
     }, [secondsLeft]);
 
-    async function onResend(event) {
+    async function onVerify(event) {
         event.preventDefault();
-        if (busy || secondsLeft > 0) {
+        if (busy) {
             return;
         }
 
         setMessage("");
         setError("");
+        if (!/^\d{6}$/.test(code.trim())) {
+            setError("Enter the 6-digit code from the email.");
+            return;
+        }
+
         setBusy(true);
+        try {
+            const result = await api.post("/api/verify-email", {
+                email,
+                code: code.trim(),
+            });
+            if (result.status === 201 || result.ok) {
+                clearCheckEmailSession();
+                try {
+                    window.localStorage.removeItem("aegis_email_verified");
+                } catch {
+                    // The verified view still shows.
+                }
+                setVerified(true);
+                return;
+            }
+            const fieldErrors = (result.data && result.data.errors) || {};
+            if (fieldErrors.code) {
+                setError(fieldErrors.code);
+            } else if (result.data && result.data.error) {
+                setError(result.data.error);
+            } else {
+                setError("Something went wrong. Try again in a moment.");
+            }
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function onResend() {
+        if (resending || secondsLeft > 0) {
+            return;
+        }
+
+        setMessage("");
+        setError("");
+        setResending(true);
         try {
             const result = await api.post("/api/resend-verification", { email });
             if (result.ok) {
+                setCode("");
                 setMessage(
                     (result.data && result.data.message) ||
-                        "We sent a new verification link."
+                        "We sent a new 6-digit verification code."
                 );
                 setSecondsLeft(RESEND_COOLDOWN_SECONDS);
                 return;
@@ -109,7 +124,7 @@ function CheckEmailContent({ session }) {
                 setError("Something went wrong. Try again in a moment.");
             }
         } finally {
-            setBusy(false);
+            setResending(false);
         }
     }
 
@@ -130,53 +145,62 @@ function CheckEmailContent({ session }) {
         );
     }
 
-    const resendDisabled = busy || secondsLeft > 0;
-    const resendLabel = busy
+    const resendDisabled = resending || secondsLeft > 0;
+    const resendLabel = resending
         ? "Sending..."
         : secondsLeft > 0
-          ? `Resend email in ${formatCountdown(secondsLeft)}`
-          : "Resend email";
+          ? `Resend code in ${formatCountdown(secondsLeft)}`
+          : "Resend code";
 
     return (
         <section className="auth-card center" aria-labelledby="check-email-title">
-            <h1 id="check-email-title">Check your email</h1>
+            <h1 id="check-email-title">Enter your verification code</h1>
             <p className="intro check-email-note">
-                We sent a verification link to your email address. Open the link to
-                create your account. The link works for 24 hours.
+                We sent a 6-digit code to <strong>{email}</strong>. Enter the code to
+                create your account. The code works for 10 minutes.
             </p>
 
             {message && <div className="alert alert-success" role="status">{message}</div>}
             {error && <div className="alert alert-error" role="alert">{error}</div>}
 
-            <form onSubmit={onResend} noValidate>
+            <form onSubmit={onVerify} noValidate>
                 <div className="field">
-                    <label htmlFor="resend-email">Email</label>
+                    <label htmlFor="verification-code">Verification code</label>
                     <input
-                        type="email"
-                        id="resend-email"
-                        name="email"
-                        maxLength="254"
-                        autoComplete="email"
-                        autoCapitalize="none"
-                        spellCheck="false"
-                        placeholder="alex@example.com"
+                        type="text"
+                        id="verification-code"
+                        name="code"
+                        className="code-input"
+                        inputMode="numeric"
+                        pattern="[0-9]{6}"
+                        maxLength="6"
+                        autoComplete="one-time-code"
                         required
-                        readOnly
-                        aria-readonly="true"
-                        tabIndex={-1}
-                        value={email}
+                        value={code}
+                        onChange={(event) => {
+                            const digits = event.target.value.replace(/\D/g, "");
+                            setCode(digits.slice(0, 6));
+                        }}
                     />
-                    <p className="help">Did not get it? Send a new verification link.</p>
+                    <p className="help">Did not get it? Check your spam folder or resend the code.</p>
                 </div>
                 <div className="stack-actions">
                     <button
                         type="submit"
                         className="button button-primary button-full"
+                        disabled={busy}
+                    >
+                        {busy ? "Verifying..." : "Verify email"}
+                    </button>
+                    <button
+                        type="button"
+                        className="button button-secondary button-full"
+                        onClick={onResend}
                         disabled={resendDisabled}
                     >
                         {resendLabel}
                     </button>
-                    <Link className="button button-secondary button-full" to="/register">
+                    <Link className="button button-quiet button-full" to="/register">
                         Back to create account
                     </Link>
                     <Link className="button button-quiet button-full" to="/login">

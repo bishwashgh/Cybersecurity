@@ -85,8 +85,7 @@ def create_app(test_config=None):
         # Brevo.
         BREVO_API_KEY=os.environ.get("BREVO_API_KEY", "").strip(),
         EMAIL_FROM=os.environ.get("EMAIL_FROM", "").strip(),
-        # Public address of the React site. The verification link points
-        # here so the browser opens the React page.
+        # Public address of the React site.
         FRONTEND_URL=(frontend_url or frontend_origin or "http://localhost:5173"),
         # Google reCAPTCHA v2 keys. Set both on the server to replace the old
         # built-in CAPTCHA with Google reCAPTCHA.

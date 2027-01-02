@@ -12,13 +12,14 @@ import hashlib
 import hmac
 import html
 import json
+import secrets
 import urllib.error
 import urllib.request
 from email.utils import parseaddr
 from pathlib import Path
 
 BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
-VERIFICATION_TTL_SECONDS = 24 * 60 * 60
+VERIFICATION_TTL_SECONDS = 10 * 60
 REQUEST_TIMEOUT_SECONDS = 10
 
 # Brevo authenticates the site domain. Gmail quarantines mail from free
@@ -33,17 +34,23 @@ class EmailError(Exception):
     """The email service did not accept the message."""
 
 
-def verification_token_hash(token, secret_key):
-    """Return a keyed hash of a verification token for storage."""
+def generate_verification_code():
+    """Return a random 6-digit verification code."""
 
-    message = f"verify-email:{token}".encode("utf-8")
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def verification_code_hash(email_normalized, code, secret_key):
+    """Return a keyed hash of an email code for storage."""
+
+    message = f"verify-email:{email_normalized}:{code}".encode("utf-8")
     return hmac.new(
         secret_key.encode("utf-8"), message, hashlib.sha256
     ).hexdigest()
 
 
-def send_verification_email(to_email, username, verify_url):
-    """Send the account verification link with Brevo."""
+def send_verification_email(to_email, username, code):
+    """Send the account verification code with Brevo."""
 
     from flask import current_app
 
@@ -78,22 +85,23 @@ def send_verification_email(to_email, username, verify_url):
         sender_email = AUTHENTICATED_SENDER_EMAIL
 
     safe_name = html.escape(username)
-    safe_url = html.escape(verify_url, quote=True)
-    subject = "Verify your email to create your AegisID account"
+    safe_code = html.escape(code)
+    subject = "Your AegisID verification code"
     text = (
         f"Hello {username},\n\n"
-        "Open this link to verify your email and create your account:\n"
-        f"{verify_url}\n\n"
-        "This link works for 24 hours. If you did not sign up, ignore this email.\n"
+        "Enter this code to verify your email and create your account:\n"
+        f"{code}\n\n"
+        "This code works for 10 minutes. If you did not sign up, ignore this email.\n"
     )
     html_body = (
         f'<p style="margin:0 0 20px;"><img src="cid:{EMAIL_LOGO_NAME}" '
         'alt="AegisID" width="150" '
         'style="display:block;width:150px;max-width:100%;height:auto;border:0;"></p>'
         f"<p>Hello {safe_name},</p>"
-        "<p>Open this link to verify your email and create your account:</p>"
-        f'<p><a href="{safe_url}">Verify email and create account</a></p>'
-        "<p>This link works for 24 hours. If you did not sign up, "
+        "<p>Enter this code to verify your email and create your account:</p>"
+        f'<p style="font-size:28px;font-weight:700;letter-spacing:6px;'
+        f'margin:12px 0;">{safe_code}</p>'
+        "<p>This code works for 10 minutes. If you did not sign up, "
         "ignore this email.</p>"
     )
     logo_content = base64.b64encode(EMAIL_LOGO_PATH.read_bytes()).decode("ascii")

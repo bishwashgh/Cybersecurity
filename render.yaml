@@ -46,7 +46,7 @@ services:
       # The API allows CORS from these origins and uses SameSite=None cookies.
       - key: FRONTEND_ORIGIN
         value: https://aegisid.bishwasghimire.com.np,https://secure-register-frontend.onrender.com
-      # Public React address used in verification email links.
+      # Public React address of the frontend.
       - key: FRONTEND_URL
         value: https://aegisid.bishwasghimire.com.np
       # Google reCAPTCHA v2 keys from https://www.google.com/recaptcha/admin.

@@ -68,10 +68,18 @@ def app(monkeypatch):
     monkeypatch.setattr(
         emails_module,
         "send_verification_email",
-        lambda to_email, username, verify_url: outbox.append(
-            {"to": to_email, "username": username, "verify_url": verify_url}
+        lambda to_email, username, code: outbox.append(
+            {"to": to_email, "username": username, "code": code}
         ),
     )
+    next_code = {"value": 100000}
+
+    def fake_code():
+        code = f"{next_code['value']:06d}"
+        next_code["value"] += 1
+        return code
+
+    monkeypatch.setattr(emails_module, "generate_verification_code", fake_code)
     application = create_app(
         {
             "TESTING": True,
@@ -121,30 +129,31 @@ def new_captcha(client, csrf, kind="text", previous_token=None):
     return response.get_json()
 
 
-def last_verification_token(client):
-    """Return the token from the newest captured verification email."""
-
-    from urllib.parse import parse_qs, urlparse
+def last_verification_code(client):
+    """Return the code from the newest captured verification email."""
 
     outbox = client.application.config["TEST_OUTBOX"]
     assert outbox, "No verification email was sent."
-    link = outbox[-1]["verify_url"]
-    token = parse_qs(urlparse(link).query).get("token", [""])[0]
-    assert token
-    return token
+    code = outbox[-1]["code"]
+    assert isinstance(code, str) and len(code) == 6 and code.isdigit()
+    return code
 
 
-def verify_token(client, token):
-    """Submit a verification token through the JSON API."""
+def verify_code(client, email, code):
+    """Submit a verification code through the JSON API."""
 
     csrf = get_csrf(client)
-    return post_json(client, "/api/verify-email", {"token": token}, csrf)
+    return post_json(
+        client, "/api/verify-email", {"email": email, "code": code}, csrf
+    )
 
 
 def verify_last_email(client):
     """Verify the newest captured verification email."""
 
-    return verify_token(client, last_verification_token(client))
+    outbox = client.application.config["TEST_OUTBOX"]
+    assert outbox, "No verification email was sent."
+    return verify_code(client, outbox[-1]["to"], outbox[-1]["code"])
 
 
 def register(

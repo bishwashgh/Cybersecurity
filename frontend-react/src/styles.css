@@ -427,7 +427,9 @@ button.header-action:disabled {
 }
 
 .register-form {
+    min-width: 0;
     padding: 1.75rem 1.4rem;
+    overflow-wrap: break-word;
 }
 
 .card-head {
@@ -553,6 +555,13 @@ textarea:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px rgba(39, 85, 70, 0.14);
     outline: none;
+}
+
+input.code-input {
+    font-family: var(--font-mono);
+    font-size: 1.25rem;
+    letter-spacing: 0.35em;
+    text-align: center;
 }
 
 input[aria-invalid="true"] {
@@ -943,9 +952,11 @@ button:focus-visible {
 /* Right panel on the register page */
 
 .security-panel {
+    min-width: 0;
     padding: 1.75rem 1.4rem;
     background: var(--surface-warm);
     border-top: 1px solid var(--line);
+    overflow-wrap: anywhere;
 }
 
 .security-panel h2 {
@@ -982,9 +993,11 @@ button:focus-visible {
 
 .panel-list dd {
     margin: 0;
+    max-width: 100%;
     color: var(--muted);
     font-size: 0.79rem;
     line-height: 1.5;
+    overflow-wrap: anywhere;
 }
 
 /* Account page */

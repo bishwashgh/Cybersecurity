@@ -33,9 +33,10 @@ headers are sent on every reply, and a password change ends other sessions.
 **Step 8 is complete:** final interface polish. Error pages use the site
 design, pages have a skip link, and the error messages have one clear style.
 
-**Step 9 is complete:** email verification before account creation. The form
-asks for a required email address. Brevo sends a verification link to that
-email. The account is created only when the user opens the link.
+**Step 9 is complete:** email OTP verification before account creation. The
+form asks for a required email address. Brevo sends a 6-digit verification
+code to that email. The account is created only when the user enters the code
+on the check-email page.
 
 ## Project layout
 
@@ -78,7 +79,7 @@ email. The account is created only when the user opens the link.
 │       │   ├── GuestOnly.jsx    # Sends signed-in users to the profile page
 │       │   ├── Captcha.jsx      # Text, image-pick and swipe CAPTCHA widget
 │       │   └── PasswordStrength.jsx # Strength bar and tips
-│       └── pages/           # Home, Register, CheckEmail, VerifyEmail,
+│       └── pages/           # Home, Register, CheckEmail,
 │                            # Registered, Login, Profile, ChangePassword,
 │                            # Store, Cart, Orders
 ├── tests/
@@ -162,9 +163,9 @@ For a non-default configuration, set these environment variables:
 | `SECRET_KEY` | Signs session cookies and keys CAPTCHA answer hashes. Set a long random value outside local development. |
 | `SESSION_COOKIE_SECURE=1` | Sends session cookies only over HTTPS. Leave it off for local HTTP. |
 | `FLASK_DEBUG=1` | Turns on Flask debug mode. Use only on your own machine. |
-| `BREVO_API_KEY` | API key from <https://www.brevo.com>. It sends the verification email. |
+| `BREVO_API_KEY` | API key from <https://www.brevo.com>. It sends the verification code email. |
 | `EMAIL_FROM` | Sender address for Brevo, such as `AegisID <no-reply@your-domain.com>`. Brevo must verify this sender address or its domain first. Do not use a free address such as `@gmail.com`: Gmail puts those messages in spam because `gmail.com` cannot be authenticated. The app replaces a free sender with `no-reply@bishwasghimire.com.np`. |
-| `FRONTEND_URL` | Public address of the React site. The verification link points here. The default is `FRONTEND_ORIGIN`, or `http://localhost:5173` for local work. |
+| `FRONTEND_URL` | Public address of the React site. The default is `FRONTEND_ORIGIN`, or `http://localhost:5173` for local work. |
 
 The local `psql` commands in the manual test scripts below use
 `PGPASSWORD=postgres psql -h localhost -U postgres -d secure_register`.
@@ -716,18 +717,17 @@ PostgreSQL database still has its own expiry date.
    and a lowercase copy for case-insensitive checks.
 2. **Pending registration:** `POST /api/register` does not create a user row.
    It stores the pending username, email and Argon2id password hash in
-   `email_verifications`, plus a keyed hash of a random token. The token works
-   for 24 hours. The plain token is only in the email link.
+   `email_verifications`, plus a keyed hash of a random 6-digit code. The code
+   works for 10 minutes. The plain code is only in the email.
 3. **Brevo email:** `app/emails.py` calls the Brevo HTTPS API to send the
-   link `FRONTEND_URL/verify-email?token=...`. If the send fails, the pending
-   row is removed and the API returns an error. The user can try again.
-4. **Verify page:** opening the link loads the React verification page. It
-   sends the token to `POST /api/verify-email`. For a valid, unused token the
-   server creates the user, saves the first password history row, deletes the
-   pending row and returns HTTP 201. A wrong, used or expired link creates no
-   account.
-5. **Resend link:** the check-email page can ask for a new link through
-   `POST /api/resend-verification`. It is rate-limited, replaces the old token
+   6-digit code. If the send fails, the pending row is removed and the API
+   returns an error. The user can try again.
+4. **OTP page:** the check-email page asks for the code. It sends the email
+   and code to `POST /api/verify-email`. For a valid, unused code the server
+   creates the user, saves the first password history row, deletes the pending
+   row and returns HTTP 201. A wrong, used or expired code creates no account.
+5. **Resend code:** the check-email page can ask for a new code through
+   `POST /api/resend-verification`. It is rate-limited, replaces the old code
    and gives the same reply for a known or unknown email address.
 6. **Local setup:** make a Brevo account, authenticate your domain and its
    DKIM and DMARC records, then set `BREVO_API_KEY` and `EMAIL_FROM` to an
@@ -743,11 +743,12 @@ PostgreSQL database still has its own expiry date.
    should show an email error and no email should be sent.
 3. Register with a real Gmail address or another email address. Open
    `/check-email`. Check that no account exists yet in the database.
-4. Open the link in the email. The verify page should say **Account created**.
-   Now the `users` row exists and the pending row is gone.
-5. Open the same link again. It should fail because the token is single use.
-6. Register again and select **Resend email** on `/check-email`. The old link
-   should stop working and the new link should create the account.
+4. Enter the 6-digit code from the email on `/check-email`. The page should
+   say **You are verified**. Now the `users` row exists and the pending row is
+   gone.
+5. Enter the same code again. It should fail because the code is single use.
+6. Register again and select **Resend code** on `/check-email`. The old code
+   should stop working and the new code should create the account.
 7. Run `pytest`. The Step 9 tests and all older tests should pass.
 
 ## Notes and limits

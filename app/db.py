@@ -34,9 +34,9 @@ SCHEMA = (
         created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
     )
     """,
-    # A new account waits here until the user opens the link in the
-    # verification email. The token is stored as a keyed hash only. The row
-    # is deleted when the account is created or the link expires.
+    # A new account waits here until the user enters the 6-digit code from
+    # the verification email. The code is stored as a keyed hash only. The row
+    # is deleted when the account is created or the code expires.
     """
     CREATE TABLE IF NOT EXISTS email_verifications (
         id                  INTEGER     GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

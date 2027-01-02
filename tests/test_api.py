@@ -4,7 +4,7 @@ from app import captcha as captcha_module
 from app.db import get_db
 from conftest import (
     TEST_CAPTCHA_CODE,
-    last_verification_token,
+    last_verification_code,
     verify_last_email,
 )
 
@@ -57,7 +57,7 @@ def register(client, username="alice", password=PASSWORD):
     verify = post_json(
         client,
         "/api/verify-email",
-        {"token": last_verification_token(client)},
+        {"email": f"{username}@example.com", "code": last_verification_code(client)},
         get_csrf(client),
     )
     assert verify.status_code == 201, verify.get_data(as_text=True)

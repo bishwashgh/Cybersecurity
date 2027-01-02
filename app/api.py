@@ -6,6 +6,7 @@ exactly as it does for the server-rendered pages. POST routes need the CSRF
 token in the ``X-CSRF-Token`` header. The token comes from ``GET /api/csrf``.
 """
 
+import hmac
 import secrets
 import time
 from datetime import timezone
@@ -220,10 +221,10 @@ def new_captcha():
 
 @api_bp.post("/register")
 def register():
-    """Check the form and CAPTCHA, then send a verification email.
+    """Check the form and CAPTCHA, then send a verification code.
 
     No account is created yet. The account is created only when the user
-    opens the link in the email and the token is valid.
+    enters the code from the email.
     """
 
     if not _csrf_ok():
@@ -315,7 +316,7 @@ def register():
         return jsonify(errors=duplicate_errors), 422
 
     password_hash = hash_password(password)
-    token = secrets.token_urlsafe(32)
+    code = emails.generate_verification_code()
     now = time.time()
     try:
         connection.execute(
@@ -337,7 +338,9 @@ def register():
                 clean_email,
                 normalized_email,
                 password_hash,
-                emails.verification_token_hash(token, _secret_key()),
+                emails.verification_code_hash(
+                    normalized_email, code, _secret_key()
+                ),
                 now + emails.VERIFICATION_TTL_SECONDS,
             ),
         )
@@ -355,12 +358,8 @@ def register():
             422,
         )
 
-    verify_url = (
-        f"{current_app.config['FRONTEND_URL'].rstrip('/')}"
-        f"/verify-email?token={token}"
-    )
     try:
-        emails.send_verification_email(clean_email, clean_username, verify_url)
+        emails.send_verification_email(clean_email, clean_username, code)
     except emails.EmailError as error:
         connection.rollback()
         return (
@@ -375,14 +374,14 @@ def register():
 
     log_event(
         connection,
-        "Verification email sent",
+        "Verification code sent",
         username=clean_username,
     )
     connection.commit()
     response = jsonify(
         message=(
-            f"Check {clean_email} for the verification link. "
-            "Open the link to create your account."
+            f"Check {clean_email} for the 6-digit verification code. "
+            "Enter the code to create your account."
         ),
         email=clean_email,
     )
@@ -393,37 +392,52 @@ def register():
 
 @api_bp.post("/verify-email")
 def verify_email():
-    """Create the account when the emailed link token is valid."""
+    """Create the account when the emailed 6-digit code is valid."""
 
     if not _csrf_ok():
         return _csrf_error()
 
-    token = _text(_body(), "token")
-    if not token or len(token) > 200:
-        return (
-            jsonify(error="This verification link is not valid."),
-            422,
-        )
+    data = _body()
+    email = _text(data, "email")
+    code = _text(data, "code").strip()
+    email_error = validate_email(email)
+    if email_error:
+        return jsonify(errors={"email": email_error}), 422
+    if len(code) != 6 or not code.isdigit():
+        return jsonify(errors={"code": "Enter the 6-digit code."}), 422
 
+    clean_email = email.strip()
+    normalized_email = clean_email.casefold()
     connection = db.get_db()
-    token_hash = emails.verification_token_hash(token, _secret_key())
+    now = time.time()
+    limit_key = emails.verification_code_hash(
+        normalized_email, "verify-limit", _secret_key()
+    )
+    if not check_rate_limit(
+        connection, f"verify-email:{limit_key}", 10, 600, now
+    ):
+        return _too_many()
+
     row = connection.execute(
         "SELECT id, username, username_normalized, email, "
-        "email_normalized, password_hash, expires_at "
-        "FROM email_verifications WHERE token_hash = %s",
-        (token_hash,),
+        "email_normalized, password_hash, token_hash, expires_at "
+        "FROM email_verifications WHERE email_normalized = %s",
+        (normalized_email,),
     ).fetchone()
-    if row is None:
+    expected = emails.verification_code_hash(
+        normalized_email, code, _secret_key()
+    )
+    if row is None or not hmac.compare_digest(row["token_hash"], expected):
         return (
             jsonify(
                 error=(
-                    "This verification link is not valid or was already used. "
-                    "Request a new email."
+                    "That code is not correct or was already used. "
+                    "Check the email and try again."
                 )
             ),
             422,
         )
-    if row["expires_at"] <= time.time():
+    if row["expires_at"] <= now:
         connection.execute(
             "DELETE FROM email_verifications WHERE id = %s", (row["id"],)
         )
@@ -431,8 +445,8 @@ def verify_email():
         return (
             jsonify(
                 error=(
-                    "This verification link has expired. "
-                    "Request a new email."
+                    "This verification code has expired. "
+                    "Request a new code."
                 )
             ),
             422,
@@ -507,7 +521,7 @@ def verify_email():
 
 @api_bp.post("/resend-verification")
 def resend_verification():
-    """Send a new verification link for a pending registration."""
+    """Send a new verification code for a pending registration."""
 
     if not _csrf_ok():
         return _csrf_error()
@@ -521,7 +535,9 @@ def resend_verification():
     normalized_email = clean_email.casefold()
     connection = db.get_db()
     now = time.time()
-    limit_key = emails.verification_token_hash(normalized_email, _secret_key())
+    limit_key = emails.verification_code_hash(
+        normalized_email, "resend-limit", _secret_key()
+    )
     if not check_rate_limit(
         connection, f"resend-verification:{limit_key}", 3, 600, now
     ):
@@ -533,27 +549,25 @@ def resend_verification():
         (normalized_email,),
     ).fetchone()
     message = (
-        "If that email has a pending account, we sent a new verification link."
+        "If that email has a pending account, we sent a new verification code."
     )
     if row is None:
         return jsonify(message=message)
 
-    token = secrets.token_urlsafe(32)
+    code = emails.generate_verification_code()
     connection.execute(
         "UPDATE email_verifications SET token_hash = %s, expires_at = %s "
         "WHERE id = %s",
         (
-            emails.verification_token_hash(token, _secret_key()),
+            emails.verification_code_hash(
+                normalized_email, code, _secret_key()
+            ),
             now + emails.VERIFICATION_TTL_SECONDS,
             row["id"],
         ),
     )
-    verify_url = (
-        f"{current_app.config['FRONTEND_URL'].rstrip('/')}"
-        f"/verify-email?token={token}"
-    )
     try:
-        emails.send_verification_email(clean_email, row["username"], verify_url)
+        emails.send_verification_email(clean_email, row["username"], code)
     except emails.EmailError as error:
         connection.rollback()
         return (

@@ -1,4 +1,4 @@
-"""Tests for email verification before account creation."""
+"""Tests for email OTP verification before account creation."""
 
 import base64
 import json
@@ -12,9 +12,10 @@ from app.db import get_db
 from conftest import (
     TEST_CAPTCHA_CODE,
     get_csrf,
-    last_verification_token,
+    last_verification_code,
     new_captcha,
     post_json,
+    verify_code,
     verify_last_email,
 )
 
@@ -52,11 +53,11 @@ def table_rows(app, table):
         ).fetchall()
 
 
-def test_registration_sends_link_and_waits_for_verification(app, client):
+def test_registration_sends_code_and_waits_for_verification(app, client):
     response = start_registration(client)
 
     assert response.status_code == 202
-    assert "verification link" in response.get_json()["message"]
+    assert "verification code" in response.get_json()["message"]
     assert table_rows(app, "users") == []
     pending = table_rows(app, "email_verifications")
     assert len(pending) == 1
@@ -65,15 +66,17 @@ def test_registration_sends_link_and_waits_for_verification(app, client):
     outbox = app.config["TEST_OUTBOX"]
     assert len(outbox) == 1
     assert outbox[0]["to"] == "alice@example.com"
-    assert outbox[0]["verify_url"].startswith(
-        "http://localhost:5173/verify-email?token="
-    )
-    token = last_verification_token(client)
-    assert token not in pending[0]["token_hash"]
-    assert token not in str(pending[0])
+    code = last_verification_code(client)
+    assert code not in pending[0]["token_hash"]
+    assert code not in str(pending[0])
 
     csrf = get_csrf(client)
-    verified = post_json(client, "/api/verify-email", {"token": token}, csrf)
+    verified = post_json(
+        client,
+        "/api/verify-email",
+        {"email": "alice@example.com", "code": code},
+        csrf,
+    )
     assert verified.status_code == 201, verified.get_data(as_text=True)
     assert verified.get_json()["username"] == "alice"
 
@@ -85,8 +88,13 @@ def test_registration_sends_link_and_waits_for_verification(app, client):
     assert table_rows(app, "email_verifications") == []
     assert len(table_rows(app, "password_history")) == 1
 
-    # The link is single use.
-    reused = post_json(client, "/api/verify-email", {"token": token}, csrf)
+    # The code is single use.
+    reused = post_json(
+        client,
+        "/api/verify-email",
+        {"email": "alice@example.com", "code": code},
+        csrf,
+    )
     assert reused.status_code == 422
     assert len(table_rows(app, "users")) == 1
 
@@ -107,7 +115,7 @@ def test_email_is_required_and_must_be_valid(app, client, email):
 def test_pending_registration_can_be_started_again(app, client):
     first = start_registration(client)
     assert first.status_code == 202
-    old_token = last_verification_token(client)
+    old_code = last_verification_code(client)
 
     second = start_registration(client)
 
@@ -117,16 +125,12 @@ def test_pending_registration_can_be_started_again(app, client):
     assert len(pending) == 1
     assert pending[0]["username"] == "alice"
     assert len(app.config["TEST_OUTBOX"]) == 2
-    new_token = last_verification_token(client)
-    assert new_token != old_token
+    new_code = last_verification_code(client)
+    assert new_code != old_code
 
-    old = post_json(
-        client, "/api/verify-email", {"token": old_token}, get_csrf(client)
-    )
+    old = verify_code(client, "alice@example.com", old_code)
     assert old.status_code == 422
-    new = post_json(
-        client, "/api/verify-email", {"token": new_token}, get_csrf(client)
-    )
+    new = verify_code(client, "alice@example.com", new_code)
     assert new.status_code == 201
     assert len(table_rows(app, "users")) == 1
 
@@ -141,7 +145,7 @@ def test_pending_registration_can_be_started_again(app, client):
 )
 def test_pending_username_or_email_is_not_rejected(app, client, username, email):
     assert start_registration(client).status_code == 202
-    old_token = last_verification_token(client)
+    old_code = last_verification_code(client)
 
     second = start_registration(client, username=username, email=email)
 
@@ -153,9 +157,7 @@ def test_pending_username_or_email_is_not_rejected(app, client, username, email)
     assert pending[0]["email"] == email
     assert len(app.config["TEST_OUTBOX"]) == 2
 
-    old = post_json(
-        client, "/api/verify-email", {"token": old_token}, get_csrf(client)
-    )
+    old = verify_code(client, email, old_code)
     assert old.status_code == 422
     assert verify_last_email(client).status_code == 201
     assert table_rows(app, "users")[0]["username"] == username
@@ -172,13 +174,18 @@ def test_verified_email_is_still_rejected(app, client):
     assert len(table_rows(app, "users")) == 1
 
 
-def test_invalid_and_expired_tokens_do_not_create_an_account(app, client):
-    bad = post_json(client, "/api/verify-email", {"token": "wrong"}, get_csrf(client))
+def test_invalid_and_expired_codes_do_not_create_an_account(app, client):
+    bad = post_json(
+        client,
+        "/api/verify-email",
+        {"email": "alice@example.com", "code": "000000"},
+        get_csrf(client),
+    )
     assert bad.status_code == 422
     assert table_rows(app, "users") == []
 
     assert start_registration(client).status_code == 202
-    token = last_verification_token(client)
+    code = last_verification_code(client)
     with app.app_context():
         connection = get_db()
         connection.execute(
@@ -187,18 +194,16 @@ def test_invalid_and_expired_tokens_do_not_create_an_account(app, client):
         )
         connection.commit()
 
-    expired = post_json(
-        client, "/api/verify-email", {"token": token}, get_csrf(client)
-    )
+    expired = verify_code(client, "alice@example.com", code)
     assert expired.status_code == 422
     assert "expired" in expired.get_json()["error"]
     assert table_rows(app, "users") == []
     assert table_rows(app, "email_verifications") == []
 
 
-def test_resend_creates_a_new_link_and_old_link_stops_working(app, client):
+def test_resend_creates_a_new_code_and_old_code_stops_working(app, client):
     assert start_registration(client).status_code == 202
-    old_token = last_verification_token(client)
+    old_code = last_verification_code(client)
     csrf = get_csrf(client)
 
     resent = post_json(
@@ -209,13 +214,13 @@ def test_resend_creates_a_new_link_and_old_link_stops_working(app, client):
     )
     assert resent.status_code == 200
     assert len(app.config["TEST_OUTBOX"]) == 2
-    new_token = last_verification_token(client)
-    assert new_token != old_token
+    new_code = last_verification_code(client)
+    assert new_code != old_code
 
-    old = post_json(client, "/api/verify-email", {"token": old_token}, csrf)
+    old = verify_code(client, "alice@example.com", old_code)
     assert old.status_code == 422
 
-    new = post_json(client, "/api/verify-email", {"token": new_token}, csrf)
+    new = verify_code(client, "alice@example.com", new_code)
     assert new.status_code == 201
     assert len(table_rows(app, "users")) == 1
 
@@ -280,7 +285,7 @@ def capture_brevo_request(monkeypatch, email_from):
         emails_module.send_verification_email(
             "user@gmail.com",
             "alice",
-            "https://example.com/verify-email?token=abc",
+            "123456",
         )
     return captured
 
@@ -299,9 +304,9 @@ def test_brevo_request_uses_api_key_and_sender(monkeypatch):
     assert captured["payload"]["to"] == [{"email": "user@gmail.com"}]
     assert "htmlContent" in captured["payload"]
     assert "textContent" in captured["payload"]
-    assert "https://example.com/verify-email?token=abc" in captured["payload"][
-        "textContent"
-    ]
+    assert "123456" in captured["payload"]["textContent"]
+    assert "123456" in captured["payload"]["htmlContent"]
+    assert "10 minutes" in captured["payload"]["textContent"]
     assert (
         '<img src="cid:aegisid-email-logo.png" alt="AegisID"'
         in captured["payload"]["htmlContent"]
@@ -322,9 +327,14 @@ def test_brevo_replaces_free_email_sender_with_authenticated_domain(monkeypatch)
 
 def test_verify_and_resend_need_a_valid_csrf_token(app, client):
     assert start_registration(client).status_code == 202
-    token = last_verification_token(client)
+    code = last_verification_code(client)
 
-    verify = post_json(client, "/api/verify-email", {"token": token}, "wrong")
+    verify = post_json(
+        client,
+        "/api/verify-email",
+        {"email": "alice@example.com", "code": code},
+        "wrong",
+    )
     assert verify.status_code == 400
     resend = post_json(
         client,
