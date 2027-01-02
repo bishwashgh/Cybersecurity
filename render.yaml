@@ -49,7 +49,8 @@ services:
       # Public React address used in verification email links.
       - key: FRONTEND_URL
         value: https://aegisid.bishwasghimire.com.np
-      # Google reCAPTCHA v2 keys from https://www.google.com/recaptcha/admin.
+      # Google reCAPTCHA v3 keys from https://www.google.com/recaptcha/admin.
+      # Pick reCAPTCHA v3 (score based), not v2 checkbox or v2 Invisible.
       # Add the production frontend domain to the reCAPTCHA allowed domains.
       - key: RECAPTCHA_SITE_KEY
         sync: false

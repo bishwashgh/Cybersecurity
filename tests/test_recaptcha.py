@@ -1,8 +1,40 @@
-"""Focused tests for the Google reCAPTCHA registration gate."""
+"""Focused tests for the Google reCAPTCHA v3 registration gate."""
 
+import json
+
+from app import recaptcha
 from conftest import get_csrf, post_json, verify_last_email
 
 PASSWORD = "Correct-Horse-42"
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self.body = json.dumps(payload).encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def read(self, limit=-1):
+        return self.body if limit < 0 else self.body[:limit]
+
+
+def fake_siteverify(app, monkeypatch, payload):
+    app.config.update(
+        RECAPTCHA_SITE_KEY="public-site-key",
+        RECAPTCHA_SECRET_KEY="private-secret-key",
+    )
+    calls = []
+
+    def fake_urlopen(request, timeout=None):
+        calls.append(request)
+        return FakeResponse(payload)
+
+    monkeypatch.setattr(recaptcha.urllib.request, "urlopen", fake_urlopen)
+    return calls
 
 
 def register_payload(token):
@@ -23,6 +55,59 @@ def test_config_exposes_recaptcha_site_key(app, client):
     data = client.get("/api/config").get_json()
     assert data["recaptchaSiteKey"] == "public-site-key"
     assert data["recaptchaEnabled"] is True
+
+
+def test_verify_recaptcha_v3_accepts_high_score_and_register_action(app, monkeypatch):
+    calls = fake_siteverify(
+        app,
+        monkeypatch,
+        {"success": True, "score": 0.9, "action": "register"},
+    )
+    with app.app_context():
+        assert recaptcha.verify_recaptcha("good-token", remote_ip="127.0.0.1") is True
+    assert len(calls) == 1
+
+
+def test_verify_recaptcha_v3_rejects_low_score(app, monkeypatch):
+    fake_siteverify(
+        app,
+        monkeypatch,
+        {"success": True, "score": 0.2, "action": "register"},
+    )
+    with app.app_context():
+        assert recaptcha.verify_recaptcha("low-score-token", remote_ip="127.0.0.1") is False
+
+
+def test_verify_recaptcha_v3_rejects_wrong_action(app, monkeypatch):
+    fake_siteverify(
+        app,
+        monkeypatch,
+        {"success": True, "score": 0.9, "action": "login"},
+    )
+    with app.app_context():
+        assert recaptcha.verify_recaptcha("wrong-action-token", remote_ip="127.0.0.1") is False
+
+
+def test_verify_recaptcha_v3_rejects_missing_score(app, monkeypatch):
+    # A v2 reply has success but no score. The v3 check must reject it.
+    fake_siteverify(app, monkeypatch, {"success": True})
+    with app.app_context():
+        assert recaptcha.verify_recaptcha("v2-token", remote_ip="127.0.0.1") is False
+
+
+def test_verify_recaptcha_v3_rejects_failed_check(app, monkeypatch):
+    fake_siteverify(
+        app,
+        monkeypatch,
+        {
+            "success": False,
+            "error-codes": ["invalid-input-response"],
+            "score": 0.9,
+            "action": "register",
+        },
+    )
+    with app.app_context():
+        assert recaptcha.verify_recaptcha("bad-token", remote_ip="127.0.0.1") is False
 
 
 def test_register_uses_google_recaptcha_when_configured(app, client, monkeypatch):

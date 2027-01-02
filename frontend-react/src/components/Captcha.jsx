@@ -2,38 +2,54 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { api } from "../lib/api.js";
 
 const SCRIPT_ID = "google-recaptcha-script";
+const ACTION = "register";
 let scriptPromise = null;
+let loadedSiteKey = "";
 
-function loadRecaptchaScript() {
-    if (scriptPromise) {
+function loadRecaptchaScript(siteKey) {
+    if (scriptPromise && loadedSiteKey === siteKey) {
         return scriptPromise;
     }
     scriptPromise = new Promise((resolve, reject) => {
-        if (window.grecaptcha && window.grecaptcha.render) {
+        if (window.grecaptcha && window.grecaptcha.execute) {
+            loadedSiteKey = siteKey;
             resolve();
             return;
         }
-        const existing = document.getElementById(SCRIPT_ID);
-        if (existing) {
-            existing.addEventListener("load", () => resolve(), { once: true });
-            existing.addEventListener("error", () => reject(new Error("load")), { once: true });
-            return;
+        const old = document.getElementById(SCRIPT_ID);
+        if (old) {
+            old.remove();
         }
         const script = document.createElement("script");
         script.id = SCRIPT_ID;
-        script.src = "https://www.google.com/recaptcha/api.js?render=explicit";
+        script.src = `https://www.google.com/recaptcha/api.js?render=${encodeURIComponent(siteKey)}`;
         script.async = true;
         script.defer = true;
-        script.onload = () => resolve();
+        script.onload = () => {
+            loadedSiteKey = siteKey;
+            resolve();
+        };
         script.onerror = () => reject(new Error("load"));
         document.head.appendChild(script);
     });
     return scriptPromise;
 }
 
-const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
-    const containerRef = useRef(null);
-    const widgetIdRef = useRef(null);
+function waitForRecaptchaReady() {
+    return new Promise((resolve) => {
+        function check() {
+            if (window.grecaptcha && window.grecaptcha.ready) {
+                window.grecaptcha.ready(() => resolve());
+                return;
+            }
+            window.setTimeout(check, 150);
+        }
+        check();
+    });
+}
+
+const Captcha = forwardRef(function Captcha(_props, ref) {
+    const siteKeyRef = useRef("");
     const tokenRef = useRef("");
     const [ready, setReady] = useState(false);
     const [status, setStatus] = useState("Loading human check...");
@@ -58,7 +74,8 @@ const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
             }
 
             try {
-                await loadRecaptchaScript();
+                await loadRecaptchaScript(siteKey);
+                await waitForRecaptchaReady();
             } catch {
                 if (active) {
                     setError("Could not load Google reCAPTCHA. Check your connection and reload the page.");
@@ -69,45 +86,10 @@ const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
             if (!active) {
                 return;
             }
-
-            function waitForApi() {
-                if (!active) {
-                    return;
-                }
-                if (!window.grecaptcha || !window.grecaptcha.render) {
-                    window.setTimeout(waitForApi, 150);
-                    return;
-                }
-                try {
-                    widgetIdRef.current = window.grecaptcha.render(containerRef.current, {
-                        sitekey: siteKey,
-                        callback: (token) => {
-                            tokenRef.current = token;
-                            setReady(true);
-                            setStatus("");
-                            setError("");
-                            if (onNewChallenge) {
-                                onNewChallenge();
-                            }
-                        },
-                        "expired-callback": () => {
-                            tokenRef.current = "";
-                            setReady(false);
-                            setStatus("The human check expired. Complete it again.");
-                        },
-                        "error-callback": () => {
-                            tokenRef.current = "";
-                            setReady(false);
-                            setError("The human check failed. Reload the page and try again.");
-                        },
-                    });
-                    setStatus("");
-                } catch {
-                    setError("Could not start Google reCAPTCHA. Reload the page and try again.");
-                    setStatus("");
-                }
-            }
-            waitForApi();
+            siteKeyRef.current = siteKey;
+            setReady(true);
+            setStatus("Protected by Google reCAPTCHA. No checkbox is needed.");
+            setError("");
         }
 
         start();
@@ -119,18 +101,32 @@ const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
     }, []);
 
     useImperativeHandle(ref, () => ({
+        execute: async () => {
+            const siteKey = siteKeyRef.current;
+            setError("");
+            if (!siteKey || !window.grecaptcha || !window.grecaptcha.execute) {
+                setError("The human check is not ready. Reload the page and try again.");
+                return "";
+            }
+            try {
+                const token = await new Promise((resolve, reject) => {
+                    window.grecaptcha.ready(() => {
+                        window.grecaptcha
+                            .execute(siteKey, { action: ACTION })
+                            .then(resolve, reject);
+                    });
+                });
+                tokenRef.current = token || "";
+                return tokenRef.current;
+            } catch {
+                tokenRef.current = "";
+                setError("The human check failed. Reload the page and try again.");
+                return "";
+            }
+        },
         read: () => ({ token: tokenRef.current || "" }),
         reload: () => {
             tokenRef.current = "";
-            setReady(false);
-            setError("");
-            if (widgetIdRef.current !== null && window.grecaptcha && window.grecaptcha.reset) {
-                try {
-                    window.grecaptcha.reset(widgetIdRef.current);
-                } catch {
-                    // The widget may not be ready yet.
-                }
-            }
         },
     }));
 
@@ -140,10 +136,9 @@ const Captcha = forwardRef(function Captcha({ onNewChallenge }, ref) {
             <div className="captcha-head">
                 <span className="captcha-title">Human check</span>
                 <span className={"captcha-badge" + (ready ? " is-ready" : "")}>
-                    {ready ? "Ready" : "Required"}
+                    {ready ? "Protected" : "Required"}
                 </span>
             </div>
-            <div className="recaptcha-slot" ref={containerRef}></div>
             {error && <p className="error" role="alert">{error}</p>}
             <span className="captcha-status" role="status" aria-live="polite">{status}</span>
         </fieldset>
